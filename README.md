@@ -9,18 +9,19 @@
 
 ## 当前状态
 
-`M1D - 四表批次发布与跨表一致性校验已完成`
+`M1G - BaoStock无账号真实数据适配与联网验收已完成`
 
-当前已完成项目边界、数据契约、五张规范表Schema、不可变Manifest，
-以及严格CSV解析、Parquet回读校验和四张核心市场表的批次发布。
-证券、交易日历、日线和每日状态必须通过跨表校验后才能共享一个Manifest。
-项目仍未接入真实数据源，也不包含因子、回测或交易业务代码。
+当前已完成项目边界、数据契约、五张规范表Schema、不可变Manifest、
+CSV/Parquet批次发布，以及Tushare和BaoStock两个隔离的数据适配器。
+BaoStock路径不需要个人账号，已用两只真实股票完成证券、日历、未复权日线、
+停牌/ST状态和稀疏复权因子的端到端验收。项目还不包含因子、回测或交易业务代码；
+显式历史涨跌停价也是进入模拟执行前必须补齐的已知缺口。
 
 ## 关键文档
 
 - [项目范围](docs/project_scope.md)
 - [文档索引](docs/INDEX.md)
-- [当前阶段审核入口](docs/reviews/M1D-market-batch-review.md)
+- [当前阶段审核入口](docs/reviews/M1G-baostock-live-adapter-review.md)
 - [与 Qlib、RQAlpha 的定位比较](docs/comparisons/00-project-positioning.md)
 - [ADR-000：项目边界](docs/adr/ADR-000-project-boundary.md)
 

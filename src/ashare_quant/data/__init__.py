@@ -1,5 +1,12 @@
 """Data contracts, validation, and version-manifest primitives."""
 
+from ashare_quant.data.baostock_source import (
+    BaoStockClient,
+    BaoStockDataSlice,
+    BaoStockDataSource,
+    BaoStockResult,
+    BaoStockSourceError,
+)
 from ashare_quant.data.cross_table import CORE_MARKET_TABLES, MarketDataBatchValidator
 from ashare_quant.data.csv_adapter import ContractCsvAdapter
 from ashare_quant.data.errors import DataValidationError, ValidationIssue
@@ -32,6 +39,11 @@ from ashare_quant.data.tushare_source import (
 __all__ = [
     "CORE_MARKET_TABLES",
     "SCHEMAS",
+    "BaoStockClient",
+    "BaoStockDataSlice",
+    "BaoStockDataSource",
+    "BaoStockResult",
+    "BaoStockSourceError",
     "ContractCsvAdapter",
     "CsvBatchPublicationRequest",
     "CsvBatchPublicationResult",

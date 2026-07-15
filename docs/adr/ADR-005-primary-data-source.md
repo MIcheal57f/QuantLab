@@ -2,7 +2,9 @@
 
 ## 状态
 
-已接受，2026-07-15。
+已替代，2026-07-15。初始选择为Tushare Pro；因当前开发者没有账号、Token和积分，
+真实数据主路径由[ADR-006](ADR-006-account-free-primary-source.md)改为BaoStock。
+本ADR保留为当时决策和Tushare增强适配器的历史记录。
 
 ## 背景
 

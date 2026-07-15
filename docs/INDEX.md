@@ -2,7 +2,7 @@
 
 ## 当前审核入口
 
-- [M1F：Tushare适配器审核](reviews/M1F-tushare-adapter-review.md)
+- [M1G：BaoStock真实数据适配器审核](reviews/M1G-baostock-live-adapter-review.md)
 
 每完成一个阶段，先阅读对应的审核文档，再按审核文档给出的顺序查看证据、比较、契约和 ADR。
 
@@ -17,6 +17,7 @@
 - [Qlib 数据层证据](research/qlib-data-evidence.md)
 - [RQAlpha 数据层证据](research/rqalpha-data-evidence.md)
 - [真实 A 股数据源官方证据](research/real-data-source-evidence.md)
+- [BaoStock真实联网证据](research/baostock-live-evidence.md)
 
 证据文档用于核实结论是否真的来自源码。普通审核不需要逐行阅读；当比较文档中的判断有疑问时，再沿文件路径和符号回到源码。
 
@@ -29,17 +30,20 @@
 - [跨表校验与批次版本比较](comparisons/04-cross-table-batch.md)
 - [真实A股数据源选型比较](comparisons/05-real-data-source-selection.md)
 - [Tushare适配器边界比较](comparisons/06-tushare-adapter-boundary.md)
+- [BaoStock适配器边界比较](comparisons/07-baostock-adapter-boundary.md)
 - [ADR-001：数据模型与存储](adr/ADR-001-data-model.md)
 - [ADR-002：Point-in-time](adr/ADR-002-point-in-time.md)
 - [ADR-003：数据发布协议](adr/ADR-003-data-publication.md)
 - [ADR-004：核心市场数据批次](adr/ADR-004-market-data-batch.md)
 - [ADR-005：V1真实A股主数据源](adr/ADR-005-primary-data-source.md)
+- [ADR-006：无账号可运行的V1主数据源](adr/ADR-006-account-free-primary-source.md)
 
 ## 数据契约
 
 - [数据契约](data_contracts.md)
 - [Contract CSV v1输入格式](contract_csv_v1.md)
 - [Tushare Pro字段映射V1](tushare_mapping_v1.md)
+- [BaoStock字段映射V1](baostock_mapping_v1.md)
 
 数据契约是后续代码实现的依据。代码字段、主键、时间语义和校验规则必须与该文档保持一致；改变契约前必须先修改文档和对应 ADR。
 
@@ -51,3 +55,4 @@
 - [M1D：市场数据批次发布审核](reviews/M1D-market-batch-review.md)
 - [M1E：真实数据源选型审核](reviews/M1E-data-source-selection-review.md)
 - [M1F：Tushare适配器审核](reviews/M1F-tushare-adapter-review.md)
+- [M1G：BaoStock真实数据适配器审核](reviews/M1G-baostock-live-adapter-review.md)
