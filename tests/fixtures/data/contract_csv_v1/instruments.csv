@@ -1,0 +1,3 @@
+listing_id,symbol,ticker,exchange,asset_type,name,list_date,delist_date,board,lot_size,price_tick,currency,source,source_symbol,market_available_at,system_available_at,data_version
+SSE:600000:19991110,600000.SH,600000,SSE,COMMON_STOCK,Fixture Bank A,1999-11-10,,MAIN,100,0.01,CNY,fixture_contract_csv,600000.SH,2023-12-31T00:00:00Z,2023-12-31T00:01:00Z,v20240103-fixture
+SZSE:000001:19910403,000001.SZ,000001,SZSE,COMMON_STOCK,Fixture Bank B,1991-04-03,,MAIN,100,0.01,CNY,fixture_contract_csv,000001.SZ,2023-12-31T00:00:00Z,2023-12-31T00:01:00Z,v20240103-fixture

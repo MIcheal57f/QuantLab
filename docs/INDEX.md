@@ -1,0 +1,46 @@
+# 文档索引
+
+## 当前审核入口
+
+- [M1D：市场数据批次发布审核](reviews/M1D-market-batch-review.md)
+
+每完成一个阶段，先阅读对应的审核文档，再按审核文档给出的顺序查看证据、比较、契约和 ADR。
+
+## 项目范围
+
+- [项目范围](project_scope.md)
+- [M0：范围审核](reviews/M0-scope-review.md)
+- [ADR-000：项目边界](adr/ADR-000-project-boundary.md)
+
+## 开源源码证据
+
+- [Qlib 数据层证据](research/qlib-data-evidence.md)
+- [RQAlpha 数据层证据](research/rqalpha-data-evidence.md)
+
+证据文档用于核实结论是否真的来自源码。普通审核不需要逐行阅读；当比较文档中的判断有疑问时，再沿文件路径和符号回到源码。
+
+## 比较与决策
+
+- [项目定位比较](comparisons/00-project-positioning.md)
+- [数据架构比较](comparisons/01-data-architecture.md)
+- [数据校验与版本清单实现比较](comparisons/02-data-validation-foundation.md)
+- [数据导入与发布流水线比较](comparisons/03-data-ingestion-publication.md)
+- [跨表校验与批次版本比较](comparisons/04-cross-table-batch.md)
+- [ADR-001：数据模型与存储](adr/ADR-001-data-model.md)
+- [ADR-002：Point-in-time](adr/ADR-002-point-in-time.md)
+- [ADR-003：数据发布协议](adr/ADR-003-data-publication.md)
+- [ADR-004：核心市场数据批次](adr/ADR-004-market-data-batch.md)
+
+## 数据契约
+
+- [数据契约](data_contracts.md)
+- [Contract CSV v1输入格式](contract_csv_v1.md)
+
+数据契约是后续代码实现的依据。代码字段、主键、时间语义和校验规则必须与该文档保持一致；改变契约前必须先修改文档和对应 ADR。
+
+## 已完成阶段
+
+- [M1A：数据设计审核](reviews/M1A-data-design-review.md)
+- [M1B：最小数据工程骨架审核](reviews/M1B-data-foundation-review.md)
+- [M1C：CSV到Parquet发布审核](reviews/M1C-data-publication-review.md)
+- [M1D：市场数据批次发布审核](reviews/M1D-market-batch-review.md)

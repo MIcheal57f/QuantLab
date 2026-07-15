@@ -1,0 +1,5 @@
+listing_id,trading_date,is_suspended,is_st,status_reason,market_available_at,system_available_at,source,data_version
+SSE:600000:19991110,2024-01-02,false,false,,2024-01-02T15:05:00+08:00,2024-01-02T07:06:00Z,fixture_contract_csv,v20240103-fixture
+SZSE:000001:19910403,2024-01-02,false,false,,2024-01-02T15:05:00+08:00,2024-01-02T07:06:30Z,fixture_contract_csv,v20240103-fixture
+SSE:600000:19991110,2024-01-03,false,false,,2024-01-03T15:05:00+08:00,2024-01-03T07:06:00Z,fixture_contract_csv,v20240103-fixture
+SZSE:000001:19910403,2024-01-03,false,false,,2024-01-03T15:05:00+08:00,2024-01-03T07:06:30Z,fixture_contract_csv,v20240103-fixture
