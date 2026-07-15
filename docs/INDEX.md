@@ -2,7 +2,7 @@
 
 ## 当前审核入口
 
-- [M1E：真实数据源选型审核](reviews/M1E-data-source-selection-review.md)
+- [M1F：Tushare适配器审核](reviews/M1F-tushare-adapter-review.md)
 
 每完成一个阶段，先阅读对应的审核文档，再按审核文档给出的顺序查看证据、比较、契约和 ADR。
 
@@ -28,6 +28,7 @@
 - [数据导入与发布流水线比较](comparisons/03-data-ingestion-publication.md)
 - [跨表校验与批次版本比较](comparisons/04-cross-table-batch.md)
 - [真实A股数据源选型比较](comparisons/05-real-data-source-selection.md)
+- [Tushare适配器边界比较](comparisons/06-tushare-adapter-boundary.md)
 - [ADR-001：数据模型与存储](adr/ADR-001-data-model.md)
 - [ADR-002：Point-in-time](adr/ADR-002-point-in-time.md)
 - [ADR-003：数据发布协议](adr/ADR-003-data-publication.md)
@@ -38,6 +39,7 @@
 
 - [数据契约](data_contracts.md)
 - [Contract CSV v1输入格式](contract_csv_v1.md)
+- [Tushare Pro字段映射V1](tushare_mapping_v1.md)
 
 数据契约是后续代码实现的依据。代码字段、主键、时间语义和校验规则必须与该文档保持一致；改变契约前必须先修改文档和对应 ADR。
 
@@ -48,3 +50,4 @@
 - [M1C：CSV到Parquet发布审核](reviews/M1C-data-publication-review.md)
 - [M1D：市场数据批次发布审核](reviews/M1D-market-batch-review.md)
 - [M1E：真实数据源选型审核](reviews/M1E-data-source-selection-review.md)
+- [M1F：Tushare适配器审核](reviews/M1F-tushare-adapter-review.md)

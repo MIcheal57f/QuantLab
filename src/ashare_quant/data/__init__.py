@@ -22,6 +22,12 @@ from ashare_quant.data.publisher import (
     CsvPublicationResult,
 )
 from ashare_quant.data.schema import SCHEMAS, TableSchema, get_schema
+from ashare_quant.data.tushare_source import (
+    TushareDataSource,
+    TushareMarketDay,
+    TushareProClient,
+    TushareSourceError,
+)
 
 __all__ = [
     "CORE_MARKET_TABLES",
@@ -40,6 +46,10 @@ __all__ = [
     "FileManifest",
     "MarketDataBatchValidator",
     "TableSchema",
+    "TushareDataSource",
+    "TushareMarketDay",
+    "TushareProClient",
+    "TushareSourceError",
     "ValidationIssue",
     "ValidationStatus",
     "build_file_manifest",
