@@ -9,7 +9,7 @@
 
 ## 当前状态
 
-`M2C - 每日横截面MAD缩尾与Z-score因子预处理已完成`
+`M2D - 可扩展价格因子接口与5日反转因子已完成`
 
 当前已完成项目边界、数据契约、五张规范表Schema、不可变Manifest、
 CSV/Parquet批次发布，以及Tushare和BaoStock两个隔离的数据适配器。
@@ -32,17 +32,25 @@ BaoStock路径不需要个人账号，已完成可恢复的五表行情采集，
 Q5-Q1平均未来收益仍为1.705690%。这个小样本差异只用于验证预处理和比较链路，
 不能用来宣称因子质量已经提高。
 
-项目仍不包含第二个因子、多因子合成、组合、回测或交易业务代码。当前20只股票和19个评价日只用于
-验证公式与工程正确性，不能用于宣称动量因子长期有效。相邻日期的T+1到T+5标签存在
+当前已把动量专用计算抽成显式因子定义与注册接口，并新增`reversal_5`短期反转因子。
+新的V2研究数据集完整保存公式、窗口、方向和依赖字段，同时继续复用M2B评价与M2C预处理。
+真实样本中的反转Rank IC均值为-0.091218，未年化ICIR为-0.316209，Q5-Q1平均未来收益为
+-1.703145%；预处理后仍为负。这个结果说明扩展链路能够诚实保留不支持研究假设的结果，
+不能解释为反转因子有效。
+
+项目仍不包含多因子合成、组合、回测或交易业务代码。当前因子接口也只覆盖复权收盘价类因子，
+还没有验证滚动波动率、成交额或基本面输入。20只股票和19个评价日只用于
+验证公式与工程正确性，不能用于宣称动量或反转因子长期有效。相邻日期的T+1到T+5标签存在
 重叠，也不能把分组收益直接连乘成策略净值。显式历史涨跌停价仍是进入模拟执行前必须补齐的已知缺口。
 
 ## 关键文档
 
 - [项目范围](docs/project_scope.md)
 - [文档索引](docs/INDEX.md)
-- [当前阶段审核入口](docs/reviews/M2C-factor-preprocessing-review.md)
-- [因子预处理契约V1](docs/factor_preprocessing_contract_v1.md)
-- [因子预处理实现比较](docs/comparisons/13-factor-preprocessing.md)
+- [当前阶段审核入口](docs/reviews/M2D-factor-extension-review.md)
+- [因子定义与注册契约V1](docs/factor_definition_contract_v1.md)
+- [因子扩展接口实现比较](docs/comparisons/14-factor-extension.md)
+- [ADR-013：因子定义接口与注册表](docs/adr/ADR-013-factor-definition-registry.md)
 - [与 Qlib、RQAlpha 的定位比较](docs/comparisons/00-project-positioning.md)
 - [ADR-000：项目边界](docs/adr/ADR-000-project-boundary.md)
 
