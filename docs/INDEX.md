@@ -2,7 +2,7 @@
 
 ## 当前审核入口
 
-- [M2A：20日动量与未来收益标签审核](reviews/M2A-momentum-label-review.md)
+- [M2B：Rank IC与五分组收益审核](reviews/M2B-factor-analysis-review.md)
 
 每完成一个阶段，先阅读对应的审核文档，再按审核文档给出的顺序查看证据、比较、契约和 ADR。
 
@@ -35,6 +35,7 @@
 - [历史股票池设计比较](comparisons/09-historical-universe.md)
 - [研究样本与父数据版本绑定比较](comparisons/10-research-sample-binding.md)
 - [因子与标签时间对齐比较](comparisons/11-factor-label-alignment.md)
+- [Rank IC与分组收益实现比较](comparisons/12-factor-analysis.md)
 - [ADR-001：数据模型与存储](adr/ADR-001-data-model.md)
 - [ADR-002：Point-in-time](adr/ADR-002-point-in-time.md)
 - [ADR-003：数据发布协议](adr/ADR-003-data-publication.md)
@@ -45,6 +46,7 @@
 - [ADR-008：历史股票池使用有界成员区间](adr/ADR-008-historical-universe.md)
 - [ADR-009：研究开发样本绑定Universe与行情父版本](adr/ADR-009-research-sample-binding.md)
 - [ADR-010：因子与标签使用显式交易日和可用时间](adr/ADR-010-factor-label-time-semantics.md)
+- [ADR-011：因子评价使用显式每日横截面与不可变产物](adr/ADR-011-factor-analysis-semantics.md)
 
 ## 数据契约
 
@@ -56,6 +58,7 @@
 - [BaoStock历史股票池映射V1](baostock_universe_mapping_v1.md)
 - [研究开发样本契约V1](research_sample_contract_v1.md)
 - [因子与标签契约V1](factor_label_contract_v1.md)
+- [因子评价契约V1](factor_analysis_contract_v1.md)
 
 数据契约是后续代码实现的依据。代码字段、主键、时间语义和校验规则必须与该文档保持一致；改变契约前必须先修改文档和对应 ADR。
 
@@ -72,3 +75,4 @@
 - [M1I：历史股票池与幸存者偏差防护审核](reviews/M1I-historical-universe-review.md)
 - [M1J：可复现研究开发样本审核](reviews/M1J-research-sample-review.md)
 - [M2A：20日动量与未来收益标签审核](reviews/M2A-momentum-label-review.md)
+- [M2B：Rank IC与五分组收益审核](reviews/M2B-factor-analysis-review.md)

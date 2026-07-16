@@ -9,7 +9,7 @@
 
 ## 当前状态
 
-`M2A - 20日动量因子与T+1到T+5未来收益标签已完成`
+`M2B - Rank IC与五分组未来收益评价已完成`
 
 当前已完成项目边界、数据契约、五张规范表Schema、不可变Manifest、
 CSV/Parquet批次发布，以及Tushare和BaoStock两个隔离的数据适配器。
@@ -23,15 +23,21 @@ BaoStock路径不需要个人账号，已完成可恢复的五表行情采集，
 380条最终对齐观测。系统明确识别`601155.SH`自2024-06-17退出CSI300后的
 5条非成员记录，并阻止其进入研究观测。
 
-项目仍不包含因子评价、组合、回测或交易业务代码；当前20只样本只用于验证时间语义和
-工程正确性，不能用于宣称动量因子有效。显式历史涨跌停价也是进入模拟执行前必须补齐的已知缺口。
+当前已基于这380条固定观测完成19个交易日的Rank IC和五分组评价。Rank IC均值为
+0.051942，未年化ICIR为0.161464，Q5-Q1平均T+1到T+5未来收益为1.705690%。
+所有排名、分组、每日状态和汇总都以不可变分析产物发布，并绑定M2A父数据版本。
+
+项目仍不包含因子预处理、组合、回测或交易业务代码。当前20只股票和19个评价日只用于
+验证评价公式与工程正确性，不能用于宣称动量因子长期有效。相邻日期的T+1到T+5标签存在
+重叠，也不能把分组收益直接连乘成策略净值。显式历史涨跌停价仍是进入模拟执行前必须补齐的已知缺口。
 
 ## 关键文档
 
 - [项目范围](docs/project_scope.md)
 - [文档索引](docs/INDEX.md)
-- [当前阶段审核入口](docs/reviews/M2A-momentum-label-review.md)
-- [因子与标签契约V1](docs/factor_label_contract_v1.md)
+- [当前阶段审核入口](docs/reviews/M2B-factor-analysis-review.md)
+- [因子评价契约V1](docs/factor_analysis_contract_v1.md)
+- [Rank IC与分组收益实现比较](docs/comparisons/12-factor-analysis.md)
 - [与 Qlib、RQAlpha 的定位比较](docs/comparisons/00-project-positioning.md)
 - [ADR-000：项目边界](docs/adr/ADR-000-project-boundary.md)
 
