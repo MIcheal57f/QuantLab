@@ -16,6 +16,7 @@ from ashare_quant.research.momentum_dataset import (
     MomentumDatasetError,
     MomentumDatasetRequest,
     _compute_dataset,
+    load_bound_momentum_dataset,
 )
 from tests.integration.data.test_research_sample import (
     COMMIT,
@@ -158,6 +159,26 @@ def test_analysis_cannot_precede_bound_sample_selection(tmp_path: Path) -> None:
         builder.build(dataset_request(analysis_start=date(2024, 1, 5)))
 
     assert captured.value.code == "ANALYSIS_PRECEDES_SAMPLE_SELECTION"
+
+
+def test_bound_dataset_loader_verifies_every_published_file(tmp_path: Path) -> None:
+    builder, _ = prepared_dataset_builder(tmp_path)
+    result = builder.build(dataset_request())
+
+    loaded = load_bound_momentum_dataset(
+        dataset_root=builder.output_root,
+        dataset_id=dataset_request().dataset_id,
+    )
+    with result.observations_path.open("ab") as handle:
+        handle.write(b"tampered")
+
+    assert len(loaded.observations) == result.manifest.metrics.observation_rows
+    with pytest.raises(MomentumDatasetError) as captured:
+        load_bound_momentum_dataset(
+            dataset_root=builder.output_root,
+            dataset_id=dataset_request().dataset_id,
+        )
+    assert captured.value.code == "RESEARCH_FILE_CHANGED"
 
 
 def prepared_dataset_builder(

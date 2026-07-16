@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -209,6 +210,16 @@ class MomentumDatasetResult:
 
 
 @dataclass(frozen=True, slots=True)
+class BoundMomentumDataset:
+    """A verified M2A dataset and its aligned research observations."""
+
+    manifest: MomentumDatasetManifest
+    manifest_path: Path
+    observations_path: Path
+    observations: pd.DataFrame
+
+
+@dataclass(frozen=True, slots=True)
 class _ComputedDataset:
     factors: pd.DataFrame
     labels: pd.DataFrame
@@ -392,6 +403,49 @@ def read_momentum_dataset_manifest(source: Path) -> MomentumDatasetManifest:
     """Load a strict M2A manifest."""
 
     return MomentumDatasetManifest.model_validate_json(source.read_text(encoding="utf-8"))
+
+
+def load_bound_momentum_dataset(
+    *,
+    dataset_root: Path,
+    dataset_id: str,
+) -> BoundMomentumDataset:
+    """Verify an M2A manifest and every published file before analysis."""
+
+    if not re.fullmatch(_SAFE_ID, dataset_id):
+        raise MomentumDatasetError("INVALID_DATASET_ID", f"Unsafe dataset_id: {dataset_id}")
+    resolved_root = dataset_root.resolve()
+    manifest_path = resolved_root / "research_datasets" / dataset_id / "manifest.json"
+    if not manifest_path.is_file():
+        raise MomentumDatasetError(
+            "RESEARCH_MANIFEST_NOT_FOUND",
+            f"Momentum dataset manifest does not exist: {manifest_path}",
+        )
+    manifest = read_momentum_dataset_manifest(manifest_path)
+    if manifest.request.dataset_id != dataset_id:
+        raise MomentumDatasetError(
+            "RESEARCH_DATASET_ID_MISMATCH",
+            f"Manifest contains {manifest.request.dataset_id}, expected {dataset_id}.",
+        )
+    for entry in (
+        manifest.factor_values_file,
+        manifest.labels_file,
+        manifest.observations_file,
+        manifest.validation_report_file,
+    ):
+        _verify_file(resolved_root, entry)
+    observations_path = resolved_root / manifest.observations_file.relative_path
+    observations = pd.read_parquet(observations_path, engine="pyarrow")
+    _validate_observation_frame(
+        observations,
+        expected_rows=manifest.metrics.observation_rows,
+    )
+    return BoundMomentumDataset(
+        manifest=manifest,
+        manifest_path=manifest_path,
+        observations_path=observations_path,
+        observations=observations,
+    )
 
 
 def _compute_dataset(
