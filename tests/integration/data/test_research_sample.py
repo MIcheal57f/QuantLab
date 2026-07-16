@@ -117,9 +117,7 @@ def test_changed_parent_file_is_blocked_before_use(tmp_path: Path) -> None:
     selected = builder.select(request())
     market_manifest = publish_market(market_root, selected)
     bars_entry = next(
-        dataset.files[0]
-        for dataset in market_manifest.datasets
-        if dataset.name == "bars_daily"
+        dataset.files[0] for dataset in market_manifest.datasets if dataset.name == "bars_daily"
     )
     with (market_root / bars_entry.relative_path).open("ab") as handle:
         handle.write(b"tampered")
@@ -140,9 +138,11 @@ def test_market_version_must_contain_exact_selected_sample(tmp_path: Path) -> No
         output_root=market_root,
     )
     selected = builder.select(request())
-    extra = universe_frames()["instruments"].loc[
-        lambda frame: ~frame["listing_id"].isin(selected["listing_id"])
-    ].iloc[[0]]
+    extra = (
+        universe_frames()["instruments"]
+        .loc[lambda frame: ~frame["listing_id"].isin(selected["listing_id"])]
+        .iloc[[0]]
+    )
     publish_market(market_root, pd.concat([selected, extra], ignore_index=True))
 
     with pytest.raises(ResearchSampleError) as captured:
@@ -171,58 +171,70 @@ def test_minimum_open_day_gate_is_enforced(tmp_path: Path) -> None:
 
 def publish_universe(data_root: Path):
     frames = universe_frames()
-    return FrameBatchPublisher(
-        data_root=data_root,
-        required_tables=PUBLISHED_UNIVERSE_TABLES,
-        batch_validator=UniverseBatchValidator(),
-    ).publish(
-        FrameBatchPublicationRequest(
-            datasets=tuple(
-                FrameDatasetInput(table_name=name, frame=frame)
-                for name, frame in sorted(frames.items())
-            ),
-            data_version=UNIVERSE_VERSION,
-            source="fixture",
-            source_request_hash="a" * 64,
-            source_evidence_manifest=evidence_file(data_root, "universe-evidence"),
-            code_commit=COMMIT,
-            created_at=CREATED_AT,
+    return (
+        FrameBatchPublisher(
+            data_root=data_root,
+            required_tables=PUBLISHED_UNIVERSE_TABLES,
+            batch_validator=UniverseBatchValidator(),
         )
-    ).manifest
+        .publish(
+            FrameBatchPublicationRequest(
+                datasets=tuple(
+                    FrameDatasetInput(table_name=name, frame=frame)
+                    for name, frame in sorted(frames.items())
+                ),
+                data_version=UNIVERSE_VERSION,
+                source="fixture",
+                source_request_hash="a" * 64,
+                source_evidence_manifest=evidence_file(data_root, "universe-evidence"),
+                code_commit=COMMIT,
+                created_at=CREATED_AT,
+            )
+        )
+        .manifest
+    )
 
 
 def publish_market(data_root: Path, selected: pd.DataFrame):
     frames = market_frames(selected)
-    return FrameBatchPublisher(
-        data_root=data_root,
-        required_tables=PUBLISHED_MARKET_TABLES,
-    ).publish(
-        FrameBatchPublicationRequest(
-            datasets=tuple(
-                FrameDatasetInput(table_name=name, frame=frame)
-                for name, frame in sorted(frames.items())
-            ),
-            data_version=MARKET_VERSION,
-            source="fixture",
-            source_request_hash="b" * 64,
-            source_evidence_manifest=evidence_file(data_root, "market-evidence"),
-            code_commit=COMMIT,
-            created_at=CREATED_AT,
+    return (
+        FrameBatchPublisher(
+            data_root=data_root,
+            required_tables=PUBLISHED_MARKET_TABLES,
         )
-    ).manifest
+        .publish(
+            FrameBatchPublicationRequest(
+                datasets=tuple(
+                    FrameDatasetInput(table_name=name, frame=frame)
+                    for name, frame in sorted(frames.items())
+                ),
+                data_version=MARKET_VERSION,
+                source="fixture",
+                source_request_hash="b" * 64,
+                source_evidence_manifest=evidence_file(data_root, "market-evidence"),
+                code_commit=COMMIT,
+                created_at=CREATED_AT,
+            )
+        )
+        .manifest
+    )
 
 
 def evidence_file(data_root: Path, run_id: str):
-    return JsonlEvidenceRecorder(
-        data_root=data_root,
-        source="fixture",
-        run_id=run_id,
-        attempt=1,
-        started_at=CREATED_AT,
-    ).finalize(
-        status=EvidenceAttemptStatus.SUCCEEDED,
-        finished_at=CREATED_AT,
-    ).manifest_file
+    return (
+        JsonlEvidenceRecorder(
+            data_root=data_root,
+            source="fixture",
+            run_id=run_id,
+            attempt=1,
+            started_at=CREATED_AT,
+        )
+        .finalize(
+            status=EvidenceAttemptStatus.SUCCEEDED,
+            finished_at=CREATED_AT,
+        )
+        .manifest_file
+    )
 
 
 def universe_frames() -> dict[str, pd.DataFrame]:
@@ -279,9 +291,7 @@ def universe_frames() -> dict[str, pd.DataFrame]:
 def market_frames(selected: pd.DataFrame) -> dict[str, pd.DataFrame]:
     source_instruments = universe_frames()["instruments"]
     selected_ids = set(selected["listing_id"])
-    instruments = source_instruments.loc[
-        source_instruments["listing_id"].isin(selected_ids)
-    ].copy()
+    instruments = source_instruments.loc[source_instruments["listing_id"].isin(selected_ids)].copy()
     instruments.loc[:, "data_version"] = MARKET_VERSION
 
     exchanges = sorted(set(instruments["exchange"]))
