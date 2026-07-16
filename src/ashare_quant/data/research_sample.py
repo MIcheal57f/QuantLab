@@ -176,10 +176,23 @@ class ResearchSampleResult:
 
 
 @dataclass(frozen=True, slots=True)
-class _LoadedVersion:
+class LoadedDataVersion:
+    """One verified immutable data version and its normalized frames."""
+
     manifest: DataVersionManifest
     reference: ParentDataVersionReference
     frames: dict[str, pd.DataFrame]
+
+
+@dataclass(frozen=True, slots=True)
+class BoundResearchSample:
+    """A verified M1J sample plus both parent data versions."""
+
+    manifest: ResearchSampleManifest
+    manifest_path: Path
+    selected_instruments: pd.DataFrame
+    universe_version: LoadedDataVersion
+    market_version: LoadedDataVersion
 
 
 class ResearchSampleBuilder:
@@ -201,7 +214,7 @@ class ResearchSampleBuilder:
     def select(self, request: ResearchSampleRequest) -> pd.DataFrame:
         """Return the exact deterministic member sample without fetching market data."""
 
-        universe = _load_verified_version(
+        universe = load_verified_data_version(
             data_root=self.universe_data_root,
             data_version=request.universe_data_version,
             role="UNIVERSE",
@@ -212,14 +225,14 @@ class ResearchSampleBuilder:
     def build(self, request: ResearchSampleRequest) -> ResearchSampleResult:
         """Verify both parent versions and create the binding manifest once."""
 
-        universe = _load_verified_version(
+        universe = load_verified_data_version(
             data_root=self.universe_data_root,
             data_version=request.universe_data_version,
             role="UNIVERSE",
             required_tables=PUBLISHED_UNIVERSE_TABLES,
         )
         selected = _select_members(request=request, frames=universe.frames)
-        market = _load_verified_version(
+        market = load_verified_data_version(
             data_root=self.market_data_root,
             data_version=request.market_data_version,
             role="MARKET",
@@ -336,8 +349,7 @@ class ResearchSampleBuilder:
             manifest=manifest,
             manifest_path=manifest_path,
             selected_instruments_path=selected_path,
-            validation_report_path=self.output_root
-            / manifest.validation_report_file.relative_path,
+            validation_report_path=self.output_root / manifest.validation_report_file.relative_path,
             idempotent_reuse=True,
         )
 
@@ -348,13 +360,74 @@ def read_research_sample_manifest(source: Path) -> ResearchSampleManifest:
     return ResearchSampleManifest.model_validate_json(source.read_text(encoding="utf-8"))
 
 
-def _load_verified_version(
+def load_bound_research_sample(
+    *,
+    sample_root: Path,
+    sample_id: str,
+    universe_data_root: Path,
+    market_data_root: Path,
+) -> BoundResearchSample:
+    """Verify a sample manifest, its files, and both immutable parent versions."""
+
+    if not re.fullmatch(_SAFE_ID, sample_id):
+        raise ResearchSampleError("INVALID_SAMPLE_ID", f"Unsafe sample_id: {sample_id}")
+    resolved_sample_root = sample_root.resolve()
+    manifest_path = resolved_sample_root / "research_samples" / sample_id / "manifest.json"
+    if not manifest_path.is_file():
+        raise ResearchSampleError(
+            "SAMPLE_MANIFEST_NOT_FOUND",
+            f"Research sample manifest does not exist: {manifest_path}",
+        )
+    manifest = read_research_sample_manifest(manifest_path)
+    if manifest.request.sample_id != sample_id:
+        raise ResearchSampleError(
+            "SAMPLE_ID_MISMATCH",
+            f"Manifest contains {manifest.request.sample_id}, expected {sample_id}.",
+        )
+    _verify_file_entry(resolved_sample_root, manifest.selected_instruments_file)
+    _verify_file_entry(resolved_sample_root, manifest.validation_report_file)
+    selected_path = resolved_sample_root / manifest.selected_instruments_file.relative_path
+    selected = pd.read_parquet(selected_path, engine="pyarrow")
+    _validate_selected_frame(selected, expected_count=manifest.request.sample_size)
+
+    universe = load_verified_data_version(
+        data_root=universe_data_root.resolve(),
+        data_version=manifest.request.universe_data_version,
+        role="UNIVERSE",
+        required_tables=PUBLISHED_UNIVERSE_TABLES,
+    )
+    market = load_verified_data_version(
+        data_root=market_data_root.resolve(),
+        data_version=manifest.request.market_data_version,
+        role="MARKET",
+        required_tables=PUBLISHED_MARKET_TABLES,
+    )
+    if universe.reference != manifest.universe_version:
+        raise ResearchSampleError(
+            "UNIVERSE_PARENT_CHANGED",
+            "Verified Universe version no longer matches the sample binding.",
+        )
+    if market.reference != manifest.market_version:
+        raise ResearchSampleError(
+            "MARKET_PARENT_CHANGED",
+            "Verified market version no longer matches the sample binding.",
+        )
+    return BoundResearchSample(
+        manifest=manifest,
+        manifest_path=manifest_path,
+        selected_instruments=selected,
+        universe_version=universe,
+        market_version=market,
+    )
+
+
+def load_verified_data_version(
     *,
     data_root: Path,
     data_version: str,
     role: str,
     required_tables: frozenset[str],
-) -> _LoadedVersion:
+) -> LoadedDataVersion:
     manifest_path = data_root / "manifests" / f"{data_version}.json"
     if not manifest_path.is_file():
         raise ResearchSampleError(
@@ -376,8 +449,7 @@ def _load_verified_version(
     if dataset_names != required_tables:
         raise ResearchSampleError(
             "PARENT_TABLE_SET_MISMATCH",
-            f"{role} version contains {sorted(dataset_names)}, "
-            f"expected {sorted(required_tables)}.",
+            f"{role} version contains {sorted(dataset_names)}, expected {sorted(required_tables)}.",
         )
     if manifest.source_evidence_manifest is not None:
         _verify_file_entry(data_root, manifest.source_evidence_manifest)
@@ -402,7 +474,7 @@ def _load_verified_version(
         code_commit=manifest.code_commit,
         datasets=tuple(sorted(dataset_names)),
     )
-    return _LoadedVersion(manifest=manifest, reference=reference, frames=frames)
+    return LoadedDataVersion(manifest=manifest, reference=reference, frames=frames)
 
 
 def _select_members(
@@ -497,8 +569,7 @@ def _validate_market_coverage(
     if len(open_dates) < request.minimum_open_days:
         raise ResearchSampleError(
             "INSUFFICIENT_OPEN_DAYS",
-            f"Observed {len(open_dates)} common open days, "
-            f"required {request.minimum_open_days}.",
+            f"Observed {len(open_dates)} common open days, required {request.minimum_open_days}.",
         )
     if request.selection_date not in open_dates:
         raise ResearchSampleError(

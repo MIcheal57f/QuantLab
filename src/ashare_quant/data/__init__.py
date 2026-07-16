@@ -60,6 +60,8 @@ from ashare_quant.data.publisher import (
     FrameDatasetInput,
 )
 from ashare_quant.data.research_sample import (
+    BoundResearchSample,
+    LoadedDataVersion,
     ParentDataVersionReference,
     ResearchSampleBuilder,
     ResearchSampleError,
@@ -67,6 +69,8 @@ from ashare_quant.data.research_sample import (
     ResearchSampleMetrics,
     ResearchSampleRequest,
     ResearchSampleResult,
+    load_bound_research_sample,
+    load_verified_data_version,
     read_research_sample_manifest,
 )
 from ashare_quant.data.schema import SCHEMAS, TableSchema, get_schema
@@ -100,6 +104,7 @@ __all__ = [
     "BaoStockUniverseSlice",
     "BaoStockUniverseSource",
     "BaoStockUniverseSpec",
+    "BoundResearchSample",
     "CheckpointManifest",
     "ContractCsvAdapter",
     "CsvBatchPublicationRequest",
@@ -123,6 +128,7 @@ __all__ = [
     "IngestionRunSnapshot",
     "IngestionState",
     "JsonlEvidenceRecorder",
+    "LoadedDataVersion",
     "MarketDataBatchValidator",
     "NullEvidenceSink",
     "ParentDataVersionReference",
@@ -148,6 +154,8 @@ __all__ = [
     "ValidationStatus",
     "build_file_manifest",
     "get_schema",
+    "load_bound_research_sample",
+    "load_verified_data_version",
     "read_manifest",
     "read_research_sample_manifest",
     "universe_source_request_hash",
