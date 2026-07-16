@@ -13,8 +13,8 @@ from ashare_quant.research.factor_analysis import (
     FactorAnalysisBuilder,
     FactorAnalysisError,
     FactorAnalysisRequest,
-    _compute_analysis,
     _rank_and_quantize,
+    compute_factor_evaluation,
 )
 from ashare_quant.research.momentum_dataset import BoundMomentumDataset
 from tests.integration.data.test_research_sample import COMMIT, CREATED_AT
@@ -46,7 +46,7 @@ def test_request_requires_at_least_two_observations_per_quantile() -> None:
 def test_rank_ic_quantiles_and_skipped_date_are_explicit(tmp_path: Path) -> None:
     bound = synthetic_bound_dataset(tmp_path)
 
-    computed = _compute_analysis(request=analysis_request(), bound=bound)
+    computed = compute_factor_evaluation(request=analysis_request(), bound=bound)
     daily = computed.daily_metrics.set_index("factor_date")
     statuses = computed.daily_status.set_index("factor_date")
 
@@ -87,8 +87,8 @@ def test_average_ranks_and_listing_id_make_quantile_ties_deterministic() -> None
 def test_lower_is_better_reverses_only_the_preferred_spread(tmp_path: Path) -> None:
     bound = synthetic_bound_dataset(tmp_path)
 
-    higher = _compute_analysis(request=analysis_request(), bound=bound)
-    lower = _compute_analysis(
+    higher = compute_factor_evaluation(request=analysis_request(), bound=bound)
+    lower = compute_factor_evaluation(
         request=analysis_request(
             analysis_id="factor-analysis-lower-m2b",
             factor_higher_is_better=False,

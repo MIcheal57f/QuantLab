@@ -268,7 +268,9 @@ class FactorAnalysisResult:
 
 
 @dataclass(frozen=True, slots=True)
-class _ComputedAnalysis:
+class FactorEvaluationTables:
+    """In-memory factor evaluation shared by publication and preprocessing."""
+
     ranked_observations: pd.DataFrame
     daily_metrics: pd.DataFrame
     daily_quantile_returns: pd.DataFrame
@@ -299,7 +301,7 @@ class FactorAnalysisBuilder:
             dataset_root=self.dataset_root,
             dataset_id=request.parent_dataset_id,
         )
-        parent = _parent_reference(bound)
+        parent = build_parent_momentum_reference(bound)
         analysis_dir = self.output_root / "factor_analyses" / request.analysis_id
         manifest_path = analysis_dir / "manifest.json"
         if manifest_path.exists():
@@ -314,7 +316,7 @@ class FactorAnalysisBuilder:
                 f"Analysis directory exists without a manifest: {analysis_dir}",
             )
 
-        computed = _compute_analysis(request=request, bound=bound)
+        computed = compute_factor_evaluation(request=request, bound=bound)
         created_at = self.clock()
         _require_utc(created_at)
         self.output_root.mkdir(parents=True, exist_ok=True)
@@ -471,11 +473,13 @@ def read_factor_analysis_manifest(source: Path) -> FactorAnalysisManifest:
     return FactorAnalysisManifest.model_validate_json(source.read_text(encoding="utf-8"))
 
 
-def _compute_analysis(
+def compute_factor_evaluation(
     *,
     request: FactorAnalysisRequest,
     bound: BoundMomentumDataset,
-) -> _ComputedAnalysis:
+) -> FactorEvaluationTables:
+    """Evaluate one verified or derived observation frame without publishing it."""
+
     observations = bound.observations.copy()
     dataset_ids = tuple(sorted(observations["dataset_id"].unique()))
     if dataset_ids != (request.parent_dataset_id,):
@@ -621,7 +625,7 @@ def _compute_analysis(
         analysis_start=min(observations["factor_date"]),
         analysis_end=max(observations["factor_date"]),
     )
-    computed = _ComputedAnalysis(
+    computed = FactorEvaluationTables(
         ranked_observations=ranked_observations,
         daily_metrics=daily_metrics,
         daily_quantile_returns=daily_quantile_returns,
@@ -737,7 +741,7 @@ def _analysis_summary(
 
 
 def _validate_computed(
-    computed: _ComputedAnalysis,
+    computed: FactorEvaluationTables,
     *,
     request: FactorAnalysisRequest,
 ) -> None:
@@ -941,7 +945,7 @@ def _validate_round_trip(
     quantile_summary_path: Path,
     daily_status_path: Path,
     summary_path: Path,
-    expected: _ComputedAnalysis,
+    expected: FactorEvaluationTables,
 ) -> None:
     observed_frames = (
         (
@@ -986,7 +990,11 @@ def _validate_round_trip(
         )
 
 
-def _parent_reference(bound: BoundMomentumDataset) -> ParentMomentumDatasetReference:
+def build_parent_momentum_reference(
+    bound: BoundMomentumDataset,
+) -> ParentMomentumDatasetReference:
+    """Return the immutable identity of one verified M2A dataset."""
+
     return ParentMomentumDatasetReference(
         dataset_id=bound.manifest.request.dataset_id,
         manifest_sha256=_sha256_file(bound.manifest_path),
