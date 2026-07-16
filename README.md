@@ -9,7 +9,7 @@
 
 ## 当前状态
 
-`M2B - Rank IC与五分组未来收益评价已完成`
+`M2C - 每日横截面MAD缩尾与Z-score因子预处理已完成`
 
 当前已完成项目边界、数据契约、五张规范表Schema、不可变Manifest、
 CSV/Parquet批次发布，以及Tushare和BaoStock两个隔离的数据适配器。
@@ -27,17 +27,22 @@ BaoStock路径不需要个人账号，已完成可恢复的五表行情采集，
 0.051942，未年化ICIR为0.161464，Q5-Q1平均T+1到T+5未来收益为1.705690%。
 所有排名、分组、每日状态和汇总都以不可变分析产物发布，并绑定M2A父数据版本。
 
-项目仍不包含因子预处理、组合、回测或交易业务代码。当前20只股票和19个评价日只用于
-验证评价公式与工程正确性，不能用于宣称动量因子长期有效。相邻日期的T+1到T+5标签存在
+当前又完成每日横截面MAD缩尾与Z-score标准化。380条观测全部保留，19个日期全部处理成功，
+其中36条观测在17个日期被缩尾。处理后Rank IC均值为0.054970，未年化ICIR为0.173122，
+Q5-Q1平均未来收益仍为1.705690%。这个小样本差异只用于验证预处理和比较链路，
+不能用来宣称因子质量已经提高。
+
+项目仍不包含第二个因子、多因子合成、组合、回测或交易业务代码。当前20只股票和19个评价日只用于
+验证公式与工程正确性，不能用于宣称动量因子长期有效。相邻日期的T+1到T+5标签存在
 重叠，也不能把分组收益直接连乘成策略净值。显式历史涨跌停价仍是进入模拟执行前必须补齐的已知缺口。
 
 ## 关键文档
 
 - [项目范围](docs/project_scope.md)
 - [文档索引](docs/INDEX.md)
-- [当前阶段审核入口](docs/reviews/M2B-factor-analysis-review.md)
-- [因子评价契约V1](docs/factor_analysis_contract_v1.md)
-- [Rank IC与分组收益实现比较](docs/comparisons/12-factor-analysis.md)
+- [当前阶段审核入口](docs/reviews/M2C-factor-preprocessing-review.md)
+- [因子预处理契约V1](docs/factor_preprocessing_contract_v1.md)
+- [因子预处理实现比较](docs/comparisons/13-factor-preprocessing.md)
 - [与 Qlib、RQAlpha 的定位比较](docs/comparisons/00-project-positioning.md)
 - [ADR-000：项目边界](docs/adr/ADR-000-project-boundary.md)
 
