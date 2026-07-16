@@ -28,13 +28,14 @@ from ashare_quant.data.manifest import FileManifest, build_file_manifest
 from ashare_quant.research.factor_analysis import (
     FactorAnalysisRequest,
     FactorAnalysisSummary,
-    ParentMomentumDatasetReference,
-    build_parent_momentum_reference,
+    ParentFactorDatasetReference,
+    build_parent_factor_reference,
     compute_factor_evaluation,
 )
-from ashare_quant.research.momentum_dataset import (
-    BoundMomentumDataset,
-    load_bound_momentum_dataset,
+from ashare_quant.research.factor_dataset import (
+    BoundFactorDataset,
+    bound_factor_metadata,
+    load_bound_factor_dataset,
 )
 
 _SAFE_ID = r"^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$"
@@ -211,7 +212,7 @@ class FactorPreprocessingManifest(BaseModel):
     created_at: datetime
     request: FactorPreprocessingRequest
     request_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    parent_dataset: ParentMomentumDatasetReference
+    parent_dataset: ParentFactorDatasetReference
     mad_normal_consistency_scale: float = _MAD_NORMAL_CONSISTENCY_SCALE
     zscore_ddof: int = _ZSCORE_DDOF
     processed_observations_file: FileManifest
@@ -283,11 +284,17 @@ class FactorPreprocessingBuilder:
     def build(self, request: FactorPreprocessingRequest) -> FactorPreprocessingResult:
         """Compute or safely reuse one factor preprocessing artifact."""
 
-        bound = load_bound_momentum_dataset(
+        bound = load_bound_factor_dataset(
             dataset_root=self.dataset_root,
             dataset_id=request.parent_dataset_id,
         )
-        parent = build_parent_momentum_reference(bound)
+        metadata = bound_factor_metadata(bound)
+        if metadata is not None and request.factor_higher_is_better != metadata.higher_is_better:
+            raise FactorPreprocessingError(
+                "FACTOR_DIRECTION_MISMATCH",
+                "Preprocessing direction does not match the registered factor metadata.",
+            )
+        parent = build_parent_factor_reference(bound)
         artifact_dir = self.output_root / "factor_preprocessing" / request.preprocessing_id
         manifest_path = artifact_dir / "manifest.json"
         if manifest_path.exists():
@@ -388,7 +395,7 @@ class FactorPreprocessingBuilder:
         *,
         manifest_path: Path,
         request: FactorPreprocessingRequest,
-        parent: ParentMomentumDatasetReference,
+        parent: ParentFactorDatasetReference,
     ) -> FactorPreprocessingResult:
         manifest = read_factor_preprocessing_manifest(manifest_path)
         if manifest.request != request or manifest.parent_dataset != parent:
@@ -429,7 +436,7 @@ def read_factor_preprocessing_manifest(source: Path) -> FactorPreprocessingManif
 def _compute_preprocessing(
     *,
     request: FactorPreprocessingRequest,
-    bound: BoundMomentumDataset,
+    bound: BoundFactorDataset,
 ) -> _ComputedPreprocessing:
     observations = bound.observations.copy()
     dataset_ids = tuple(sorted(observations["dataset_id"].unique()))
@@ -708,10 +715,10 @@ def _analysis_request(
 
 
 def _derived_bound(
-    source: BoundMomentumDataset,
+    source: BoundFactorDataset,
     observations: pd.DataFrame,
-) -> BoundMomentumDataset:
-    return BoundMomentumDataset(
+) -> BoundFactorDataset:
+    return BoundFactorDataset(
         manifest=source.manifest,
         manifest_path=source.manifest_path,
         observations_path=source.observations_path,

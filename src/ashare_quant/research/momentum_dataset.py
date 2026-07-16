@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Self
+from typing import Protocol, Self
 
 import numpy as np
 import pandas as pd
@@ -21,6 +21,10 @@ from ashare_quant.data.research_sample import (
     BoundResearchSample,
     ResearchSampleManifest,
     load_bound_research_sample,
+)
+from ashare_quant.research.factor_definitions import (
+    FactorDefinition,
+    MomentumFactor,
 )
 
 _SAFE_ID = r"^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$"
@@ -121,6 +125,18 @@ class MomentumDatasetRequest(BaseModel):
 
     def content_hash(self) -> str:
         return hashlib.sha256(self.canonical_json().encode("utf-8")).hexdigest()
+
+
+class _DatasetRequestLike(Protocol):
+    dataset_id: str
+    sample_id: str
+    analysis_start: date
+    analysis_end: date
+    label_start_offset_sessions: int
+    label_end_offset_sessions: int
+    exclude_suspended: bool
+    exclude_st: bool
+    code_commit: str
 
 
 class ParentResearchSampleReference(BaseModel):
@@ -453,14 +469,23 @@ def _compute_dataset(
     request: MomentumDatasetRequest,
     bound: BoundResearchSample,
 ) -> _ComputedDataset:
+    factor = MomentumFactor(request.momentum_lookback_sessions)
+    return _compute_factor_dataset(request=request, bound=bound, factor=factor)
+
+
+def _compute_factor_dataset(
+    *,
+    request: _DatasetRequestLike,
+    bound: BoundResearchSample,
+    factor: FactorDefinition,
+) -> _ComputedDataset:
     panel, common_dates = _build_price_panel(bound)
     panel = panel.sort_values(["listing_id", "trading_date"], kind="stable").reset_index(drop=True)
+    factor_values = factor.compute(panel)
     grouped = panel.groupby("listing_id", sort=False)
-    panel["lag_date"] = grouped["trading_date"].shift(request.momentum_lookback_sessions)
-    panel["lag_adjusted_close"] = grouped["adjusted_close"].shift(
-        request.momentum_lookback_sessions
-    )
-    panel["factor_value"] = panel["adjusted_close"] / panel["lag_adjusted_close"] - 1.0
+    panel["lag_date"] = factor_values.reference_dates
+    panel["lag_adjusted_close"] = factor_values.reference_adjusted_close
+    panel["factor_value"] = factor_values.values
     panel["label_start_date"] = grouped["trading_date"].shift(-request.label_start_offset_sessions)
     panel["label_end_date"] = grouped["trading_date"].shift(-request.label_end_offset_sessions)
     panel["start_adjusted_close"] = grouped["adjusted_close"].shift(
@@ -503,6 +528,7 @@ def _compute_dataset(
         request=request,
         analysis=analysis,
         universe_id=bound.manifest.request.universe_id,
+        factor=factor,
     )
     labels = _label_frame(request=request, analysis=analysis)
     observations = _observation_frame(factors=factors, labels=labels)
@@ -678,10 +704,12 @@ def _membership_mask(
 
 def _factor_frame(
     *,
-    request: MomentumDatasetRequest,
+    request: _DatasetRequestLike,
     analysis: pd.DataFrame,
     universe_id: str,
+    factor: FactorDefinition,
 ) -> pd.DataFrame:
+    metadata = factor.metadata
     frame = pd.DataFrame(
         {
             "dataset_id": request.dataset_id,
@@ -690,8 +718,8 @@ def _factor_frame(
             "listing_id": analysis["listing_id"],
             "symbol": analysis["symbol"],
             "universe_id": universe_id,
-            "factor_name": f"momentum_{request.momentum_lookback_sessions}",
-            "lookback_sessions": request.momentum_lookback_sessions,
+            "factor_name": metadata.name,
+            "lookback_sessions": metadata.lookback_sessions,
             "price_mode": _PRICE_MODE,
             "current_close": analysis["close"],
             "current_adj_factor": analysis["adj_factor"],
@@ -718,7 +746,7 @@ def _factor_frame(
 
 def _label_frame(
     *,
-    request: MomentumDatasetRequest,
+    request: _DatasetRequestLike,
     analysis: pd.DataFrame,
 ) -> pd.DataFrame:
     complete = (
@@ -1007,7 +1035,7 @@ def _verify_file(root: Path, entry: FileManifest) -> None:
 
 def _report_json(
     *,
-    request: MomentumDatasetRequest,
+    request: _DatasetRequestLike,
     parent: ParentResearchSampleReference,
     metrics: MomentumDatasetMetrics,
 ) -> str:

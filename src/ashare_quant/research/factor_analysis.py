@@ -25,9 +25,10 @@ from pydantic import (
 )
 
 from ashare_quant.data.manifest import FileManifest, build_file_manifest
-from ashare_quant.research.momentum_dataset import (
-    BoundMomentumDataset,
-    load_bound_momentum_dataset,
+from ashare_quant.research.factor_dataset import (
+    BoundFactorDataset,
+    bound_factor_metadata,
+    load_bound_factor_dataset,
 )
 
 _SAFE_ID = r"^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$"
@@ -149,7 +150,7 @@ class FactorAnalysisRequest(BaseModel):
         return hashlib.sha256(self.canonical_json().encode("utf-8")).hexdigest()
 
 
-class ParentMomentumDatasetReference(BaseModel):
+class ParentFactorDatasetReference(BaseModel):
     """Exact M2A identity used by one factor analysis."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -159,6 +160,9 @@ class ParentMomentumDatasetReference(BaseModel):
     manifest_content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     request_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     observations_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+ParentMomentumDatasetReference = ParentFactorDatasetReference
 
 
 class FactorAnalysisMetrics(BaseModel):
@@ -217,7 +221,7 @@ class FactorAnalysisManifest(BaseModel):
     created_at: datetime
     request: FactorAnalysisRequest
     request_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    parent_dataset: ParentMomentumDatasetReference
+    parent_dataset: ParentFactorDatasetReference
     rank_method: str = _RANK_METHOD
     quantile_tie_break: str = _QUANTILE_TIE_BREAK
     ranked_observations_file: FileManifest
@@ -297,11 +301,17 @@ class FactorAnalysisBuilder:
     def build(self, request: FactorAnalysisRequest) -> FactorAnalysisResult:
         """Compute or safely reuse one factor analysis."""
 
-        bound = load_bound_momentum_dataset(
+        bound = load_bound_factor_dataset(
             dataset_root=self.dataset_root,
             dataset_id=request.parent_dataset_id,
         )
-        parent = build_parent_momentum_reference(bound)
+        metadata = bound_factor_metadata(bound)
+        if metadata is not None and request.factor_higher_is_better != metadata.higher_is_better:
+            raise FactorAnalysisError(
+                "FACTOR_DIRECTION_MISMATCH",
+                "Analysis direction does not match the registered factor metadata.",
+            )
+        parent = build_parent_factor_reference(bound)
         analysis_dir = self.output_root / "factor_analyses" / request.analysis_id
         manifest_path = analysis_dir / "manifest.json"
         if manifest_path.exists():
@@ -424,7 +434,7 @@ class FactorAnalysisBuilder:
         *,
         manifest_path: Path,
         request: FactorAnalysisRequest,
-        parent: ParentMomentumDatasetReference,
+        parent: ParentFactorDatasetReference,
     ) -> FactorAnalysisResult:
         manifest = read_factor_analysis_manifest(manifest_path)
         if manifest.request != request or manifest.parent_dataset != parent:
@@ -476,7 +486,7 @@ def read_factor_analysis_manifest(source: Path) -> FactorAnalysisManifest:
 def compute_factor_evaluation(
     *,
     request: FactorAnalysisRequest,
-    bound: BoundMomentumDataset,
+    bound: BoundFactorDataset,
 ) -> FactorEvaluationTables:
     """Evaluate one verified or derived observation frame without publishing it."""
 
@@ -990,18 +1000,21 @@ def _validate_round_trip(
         )
 
 
-def build_parent_momentum_reference(
-    bound: BoundMomentumDataset,
-) -> ParentMomentumDatasetReference:
-    """Return the immutable identity of one verified M2A dataset."""
+def build_parent_factor_reference(
+    bound: BoundFactorDataset,
+) -> ParentFactorDatasetReference:
+    """Return the immutable identity of one verified factor dataset."""
 
-    return ParentMomentumDatasetReference(
+    return ParentFactorDatasetReference(
         dataset_id=bound.manifest.request.dataset_id,
         manifest_sha256=_sha256_file(bound.manifest_path),
         manifest_content_hash=bound.manifest.content_hash(),
         request_hash=bound.manifest.request_hash,
         observations_sha256=bound.manifest.observations_file.sha256,
     )
+
+
+build_parent_momentum_reference = build_parent_factor_reference
 
 
 def _frame_manifest(

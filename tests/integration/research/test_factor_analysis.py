@@ -112,7 +112,7 @@ def test_publication_is_idempotent_and_detects_tampering(
     bound = synthetic_bound_dataset(tmp_path)
     monkeypatch.setattr(
         factor_analysis_module,
-        "load_bound_momentum_dataset",
+        "load_bound_factor_dataset",
         lambda **_: bound,
     )
     builder = FactorAnalysisBuilder(
