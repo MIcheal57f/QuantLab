@@ -10,6 +10,25 @@ from ashare_quant.data.baostock_source import (
 from ashare_quant.data.cross_table import CORE_MARKET_TABLES, MarketDataBatchValidator
 from ashare_quant.data.csv_adapter import ContractCsvAdapter
 from ashare_quant.data.errors import DataValidationError, ValidationIssue
+from ashare_quant.data.evidence import (
+    EvidenceAttemptStatus,
+    EvidenceStatus,
+    JsonlEvidenceRecorder,
+    NullEvidenceSink,
+    ProviderEvidenceSink,
+    ProviderRequestEvidence,
+    RawEvidenceManifest,
+    RawEvidencePublication,
+)
+from ashare_quant.data.ingestion import (
+    BaoStockIngestionRequest,
+    BaoStockIngestionResult,
+    BaoStockIngestionRunner,
+    CheckpointManifest,
+    IngestionRunError,
+    IngestionRunSnapshot,
+    IngestionState,
+)
 from ashare_quant.data.manifest import (
     DatasetManifest,
     DataVersionManifest,
@@ -27,6 +46,10 @@ from ashare_quant.data.publisher import (
     CsvDatasetPublisher,
     CsvPublicationRequest,
     CsvPublicationResult,
+    FrameBatchPublicationRequest,
+    FrameBatchPublicationResult,
+    FrameBatchPublisher,
+    FrameDatasetInput,
 )
 from ashare_quant.data.schema import SCHEMAS, TableSchema, get_schema
 from ashare_quant.data.tushare_source import (
@@ -42,8 +65,12 @@ __all__ = [
     "BaoStockClient",
     "BaoStockDataSlice",
     "BaoStockDataSource",
+    "BaoStockIngestionRequest",
+    "BaoStockIngestionResult",
+    "BaoStockIngestionRunner",
     "BaoStockResult",
     "BaoStockSourceError",
+    "CheckpointManifest",
     "ContractCsvAdapter",
     "CsvBatchPublicationRequest",
     "CsvBatchPublicationResult",
@@ -55,8 +82,23 @@ __all__ = [
     "DataValidationError",
     "DataVersionManifest",
     "DatasetManifest",
+    "EvidenceAttemptStatus",
+    "EvidenceStatus",
     "FileManifest",
+    "FrameBatchPublicationRequest",
+    "FrameBatchPublicationResult",
+    "FrameBatchPublisher",
+    "FrameDatasetInput",
+    "IngestionRunError",
+    "IngestionRunSnapshot",
+    "IngestionState",
+    "JsonlEvidenceRecorder",
     "MarketDataBatchValidator",
+    "NullEvidenceSink",
+    "ProviderEvidenceSink",
+    "ProviderRequestEvidence",
+    "RawEvidenceManifest",
+    "RawEvidencePublication",
     "TableSchema",
     "TushareDataSource",
     "TushareMarketDay",

@@ -144,6 +144,7 @@ OHLC约束：`high >= max(open, close)`、`low <= min(open, close)`、`high >= l
 | `source` | string | 数据供应商。 |
 | `datasets` | json | 包含的表和日期范围。 |
 | `source_request_hash` | string | 请求参数和来源标识哈希。 |
+| `source_evidence_manifest` | file manifest/null | 原始供应商证据Manifest的路径、大小和SHA-256。真实来源发布必须填写。 |
 | `manifest_hash` | string | 文件清单及内容哈希。 |
 | `row_counts` | json | 各表行数。 |
 | `min_date` | date/null | 最早交易日。 |
@@ -153,6 +154,8 @@ OHLC约束：`high >= max(open, close)`、`low <= min(open, close)`、`high >= l
 | `validation_report_path` | string | 结构化校验报告。 |
 
 只有 `PASSED` 版本可以被Repository加载。
+
+M1H开始，真实供应商发布使用Manifest schema v2，并将原始证据Manifest纳入最终内容哈希。
 
 ## 10. `ingestion_runs`
 
@@ -169,6 +172,10 @@ OHLC约束：`high >= max(open, close)`、`low <= min(open, close)`、`high >= l
 | `raw_manifest_path` | string | 原始响应清单。 |
 | `error_code` | string/null | 失败代码。 |
 | `error_message` | string/null | 失败信息。 |
+
+当前实现将状态进一步细分为`CREATED`、`FETCHING`、`FETCHED`、`VALIDATED`、
+`PUBLISHING`、`PUBLISHED`和`FAILED`，并通过`state.json`保存当前状态、`history.jsonl`
+追加保存历史。原始响应和规范检查点的具体契约见[采集与发布工作流V1](ingestion_workflow_v1.md)。
 
 ## 11. Repository查询契约
 

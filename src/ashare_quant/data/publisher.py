@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -34,6 +35,7 @@ _DATE_COLUMNS = {
     "daily_status": "trading_date",
     "adjustment_factors": "effective_date",
 }
+PUBLISHED_MARKET_TABLES = CORE_MARKET_TABLES | {"adjustment_factors"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +83,38 @@ class CsvBatchPublicationRequest:
 @dataclass(frozen=True, slots=True)
 class CsvBatchPublicationResult:
     """One Manifest and all files committed by a successful batch."""
+
+    manifest: DataVersionManifest
+    manifest_hash: str
+    manifest_path: Path
+    validation_report_path: Path
+    parquet_files: tuple[Path, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class FrameDatasetInput:
+    """One already-normalized DataFrame included in a trusted-source publication."""
+
+    table_name: str
+    frame: pd.DataFrame
+
+
+@dataclass(frozen=True, slots=True)
+class FrameBatchPublicationRequest:
+    """Five normalized market tables plus their raw source evidence."""
+
+    datasets: tuple[FrameDatasetInput, ...]
+    data_version: str
+    source: str
+    source_request_hash: str
+    source_evidence_manifest: FileManifest
+    code_commit: str
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class FrameBatchPublicationResult:
+    """Published identity returned only after the final Manifest is durable."""
 
     manifest: DataVersionManifest
     manifest_hash: str
@@ -465,6 +499,249 @@ class CsvBatchPublisher:
             CsvDatasetPublisher._validate_request(_single_request(request=request, dataset=dataset))
 
 
+class FrameBatchPublisher:
+    """Publish five normalized frames with raw evidence and restart-safe ownership."""
+
+    def __init__(self, *, data_root: Path) -> None:
+        self.data_root = data_root
+        self.cross_table_validator = MarketDataBatchValidator()
+
+    def publish(self, request: FrameBatchPublicationRequest) -> FrameBatchPublicationResult:
+        """Validate twice, recover owned orphan outputs, and write Manifest last."""
+
+        frames = self._validate_request(request)
+        data_root = self.data_root.resolve()
+        data_root.mkdir(parents=True, exist_ok=True)
+        self._verify_source_evidence(request, data_root)
+
+        version_dirs = {
+            table_name: data_root / "normalized" / table_name / f"version={request.data_version}"
+            for table_name in frames
+        }
+        manifest_path = data_root / "manifests" / f"{request.data_version}.json"
+        report_path = data_root / "reports" / f"{request.data_version}.json"
+        journal_path = data_root / "publication_journals" / f"{request.data_version}.json"
+        if manifest_path.exists():
+            raise FileExistsError(f"Published destination already exists: {manifest_path}")
+        self._recover_owned_outputs(
+            journal_path=journal_path,
+            expected_request_hash=request.source_request_hash,
+            version_dirs=version_dirs,
+            report_path=report_path,
+            data_root=data_root,
+        )
+        for destination in (*version_dirs.values(), report_path):
+            if destination.exists():
+                raise FileExistsError(
+                    f"Unowned published destination already exists: {destination}"
+                )
+        journal = {
+            "data_version": request.data_version,
+            "report_path": report_path.relative_to(data_root).as_posix(),
+            "source_request_hash": request.source_request_hash,
+            "version_directories": [
+                path.relative_to(data_root).as_posix() for _, path in sorted(version_dirs.items())
+            ],
+        }
+        _write_json_create_only(journal_path, journal)
+
+        staging_parent = data_root / ".staging"
+        staging_parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix="frame-batch-publish-", dir=staging_parent) as temporary:
+            temporary_root = Path(temporary)
+            artifacts_by_table: dict[str, tuple[_ParquetArtifact, ...]] = {}
+            restored_frames: dict[str, pd.DataFrame] = {}
+            for table_name, frame in sorted(frames.items()):
+                staged_version_dir = temporary_root / table_name / f"version={request.data_version}"
+                artifacts = CsvDatasetPublisher._write_parquet(
+                    frame=frame,
+                    table_name=table_name,
+                    staged_version_dir=staged_version_dir,
+                )
+                artifacts_by_table[table_name] = artifacts
+                restored_frames[table_name] = CsvDatasetPublisher._validate_parquet_round_trip(
+                    artifacts=artifacts,
+                    table_name=table_name,
+                    expected_rows=len(frame),
+                )
+            self.cross_table_validator.validate(
+                {name: restored_frames[name] for name in CORE_MARKET_TABLES}
+            )
+
+            dataset_manifests = tuple(
+                DatasetManifest(
+                    name=table_name,
+                    partition_columns=("year",) if table_name == "bars_daily" else (),
+                    files=tuple(
+                        CsvDatasetPublisher._build_final_file_manifest(
+                            artifact=artifact,
+                            temporary_root=temporary_root,
+                        )
+                        for artifact in artifacts_by_table[table_name]
+                    ),
+                )
+                for table_name in sorted(artifacts_by_table)
+            )
+            manifest = DataVersionManifest(
+                manifest_schema_version="2",
+                data_version=request.data_version,
+                created_at=request.created_at,
+                source=request.source,
+                source_request_hash=request.source_request_hash,
+                source_evidence_manifest=request.source_evidence_manifest,
+                code_commit=request.code_commit,
+                validation_status=ValidationStatus.PASSED,
+                validation_report_path=report_path.relative_to(data_root).as_posix(),
+                datasets=dataset_manifests,
+            )
+            report = {
+                "cross_table_validation": "PASSED",
+                "created_at": request.created_at.isoformat(),
+                "data_version": request.data_version,
+                "datasets": {
+                    table_name: {"row_count": len(frames[table_name])}
+                    for table_name in sorted(frames)
+                },
+                "source": request.source,
+                "source_evidence_manifest": request.source_evidence_manifest.relative_path,
+                "source_evidence_sha256": request.source_evidence_manifest.sha256,
+                "source_request_hash": request.source_request_hash,
+                "validation_status": ValidationStatus.PASSED.value,
+            }
+
+            for table_name, version_dir in sorted(version_dirs.items()):
+                version_dir.parent.mkdir(parents=True, exist_ok=True)
+                staged = temporary_root / table_name / f"version={request.data_version}"
+                staged.rename(version_dir)
+                self._after_dataset_moved(table_name)
+            _write_json_create_only(report_path, report)
+            manifest_hash = write_manifest(manifest_path, manifest)
+
+        journal_path.unlink()
+        all_files = tuple(
+            data_root / file.relative_path
+            for dataset in manifest.datasets
+            for file in dataset.files
+        )
+        return FrameBatchPublicationResult(
+            manifest=manifest,
+            manifest_hash=manifest_hash,
+            manifest_path=manifest_path,
+            validation_report_path=report_path,
+            parquet_files=all_files,
+        )
+
+    def _after_dataset_moved(self, table_name: str) -> None:
+        """Test seam for simulating a process failure during final moves."""
+
+        del table_name
+
+    def _validate_request(self, request: FrameBatchPublicationRequest) -> dict[str, pd.DataFrame]:
+        if not _DATA_VERSION_PATTERN.fullmatch(request.data_version):
+            raise ValueError("data_version contains unsafe or unsupported characters.")
+        if not request.source.strip():
+            raise ValueError("source cannot be blank.")
+        if not re.fullmatch(r"[0-9a-f]{64}", request.source_request_hash):
+            raise ValueError("source_request_hash must be a lowercase SHA-256 hash.")
+        if not _COMMIT_PATTERN.fullmatch(request.code_commit):
+            raise ValueError("code_commit must be a hexadecimal Git commit.")
+        if request.created_at.tzinfo is None or request.created_at.utcoffset() is None:
+            raise ValueError("created_at must be timezone-aware UTC.")
+        if request.created_at.utcoffset() != timedelta(0):
+            raise ValueError("created_at must use UTC.")
+        names = [dataset.table_name for dataset in request.datasets]
+        if len(names) != len(set(names)):
+            raise ValueError("Frame batch cannot contain duplicate table names.")
+        missing = sorted(PUBLISHED_MARKET_TABLES - set(names))
+        extra = sorted(set(names) - PUBLISHED_MARKET_TABLES)
+        if missing or extra:
+            details = []
+            if missing:
+                details.append(f"missing={','.join(missing)}")
+            if extra:
+                details.append(f"extra={','.join(extra)}")
+            raise DataValidationError(
+                "published_market_data_batch",
+                [
+                    ValidationIssue(
+                        code="INVALID_PUBLISHED_TABLE_SET",
+                        message="Five-table publication requires the exact table set: "
+                        + "; ".join(details),
+                    )
+                ],
+            )
+        frames = {dataset.table_name: dataset.frame for dataset in request.datasets}
+        for table_name, frame in frames.items():
+            get_schema(table_name).validate(frame)
+            if frame.empty:
+                raise DataValidationError(
+                    table_name,
+                    [ValidationIssue(code="EMPTY_DATASET", message="Dataset has no rows.")],
+                )
+            if (
+                "data_version" in frame
+                and not (frame["data_version"] == request.data_version).all()
+            ):
+                raise DataValidationError(
+                    table_name,
+                    [
+                        ValidationIssue(
+                            code="DATA_VERSION_MISMATCH",
+                            message="Frame data_version must match the publication request.",
+                        )
+                    ],
+                )
+            if "source" in frame and not (frame["source"] == request.source).all():
+                raise DataValidationError(
+                    table_name,
+                    [
+                        ValidationIssue(
+                            code="SOURCE_MISMATCH",
+                            message="Frame source must match the publication request.",
+                        )
+                    ],
+                )
+        self.cross_table_validator.validate({name: frames[name] for name in CORE_MARKET_TABLES})
+        return frames
+
+    @staticmethod
+    def _verify_source_evidence(request: FrameBatchPublicationRequest, data_root: Path) -> None:
+        evidence_path = data_root / request.source_evidence_manifest.relative_path
+        actual = build_file_manifest(
+            root=data_root,
+            file_path=evidence_path,
+            row_count=request.source_evidence_manifest.row_count,
+            schema_version=request.source_evidence_manifest.schema_version,
+            min_date=request.source_evidence_manifest.min_date,
+            max_date=request.source_evidence_manifest.max_date,
+        )
+        if actual != request.source_evidence_manifest:
+            raise ValueError("Source evidence manifest changed after acquisition.")
+
+    @staticmethod
+    def _recover_owned_outputs(
+        *,
+        journal_path: Path,
+        expected_request_hash: str,
+        version_dirs: dict[str, Path],
+        report_path: Path,
+        data_root: Path,
+    ) -> None:
+        if not journal_path.exists():
+            return
+        payload = json.loads(journal_path.read_text(encoding="utf-8"))
+        if payload.get("source_request_hash") != expected_request_hash:
+            raise RuntimeError("Publication journal belongs to a different source request.")
+        expected_paths = {path.relative_to(data_root).as_posix() for path in version_dirs.values()}
+        if set(payload.get("version_directories", [])) != expected_paths:
+            raise RuntimeError("Publication journal destinations do not match this request.")
+        for path in version_dirs.values():
+            _remove_owned_directory(path=path, data_root=data_root)
+        if report_path.exists():
+            _require_below_root(report_path, data_root).unlink()
+        journal_path.unlink()
+
+
 def _sha256_file(path: Path, chunk_size: int = 1024 * 1024) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as file_handle:
@@ -519,3 +796,22 @@ def _write_json_create_only(path: Path, payload: dict[str, object]) -> None:
     with path.open("x", encoding="utf-8", newline="\n") as file_handle:
         json.dump(payload, file_handle, ensure_ascii=True, indent=2, sort_keys=True)
         file_handle.write("\n")
+
+
+def _require_below_root(path: Path, root: Path) -> Path:
+    resolved_root = root.resolve(strict=True)
+    resolved_path = path.resolve(strict=True)
+    try:
+        resolved_path.relative_to(resolved_root)
+    except ValueError as exc:
+        raise RuntimeError("Refusing to operate outside the configured data root.") from exc
+    return resolved_path
+
+
+def _remove_owned_directory(*, path: Path, data_root: Path) -> None:
+    if not path.exists():
+        return
+    resolved = _require_below_root(path, data_root)
+    if not resolved.is_dir():
+        raise RuntimeError(f"Expected an owned publication directory: {resolved}")
+    shutil.rmtree(resolved)

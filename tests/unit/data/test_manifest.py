@@ -60,6 +60,22 @@ def test_canonical_manifest_hash_is_deterministic() -> None:
     assert first.row_counts == {"bars_daily": 2}
 
 
+def test_source_evidence_manifest_is_optional_and_hash_participates_in_identity() -> None:
+    without_evidence = version_manifest()
+    with_evidence = version_manifest(
+        manifest_schema_version="2",
+        source_evidence_manifest=file_manifest(
+            relative_path="raw/baostock/run/attempt=0001/manifest.json",
+            min_date=None,
+            max_date=None,
+        ),
+    )
+
+    assert without_evidence.source_evidence_manifest is None
+    assert with_evidence.source_evidence_manifest is not None
+    assert without_evidence.content_hash() != with_evidence.content_hash()
+
+
 def test_manifest_models_are_frozen() -> None:
     manifest = version_manifest()
 

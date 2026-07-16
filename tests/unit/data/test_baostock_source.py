@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from ashare_quant.data.baostock_source import BaoStockDataSource, BaoStockSourceError
+from ashare_quant.data.evidence import EvidenceStatus, ProviderRequestEvidence
 
 DATA_VERSION = "v20240102-baostock-test"
 TRADING_DATE = date(2024, 1, 2)
@@ -152,6 +153,14 @@ class FakeBaoStockClient:
             "query_adjust_factor",
             FakeResult(FACTOR_FIELDS, self.factors[code]),
         )
+
+
+class CollectingEvidenceSink:
+    def __init__(self) -> None:
+        self.records: list[ProviderRequestEvidence] = []
+
+    def record(self, evidence: ProviderRequestEvidence) -> None:
+        self.records.append(evidence)
 
 
 def load_slice(
@@ -384,3 +393,27 @@ def test_from_installed_accepts_a_replaceable_module_client(
 
     assert len(result.instruments) == 2
     assert client.login_count == 1
+
+
+def test_source_records_raw_success_and_provider_error_before_normalization() -> None:
+    client = FakeBaoStockClient()
+    sink = CollectingEvidenceSink()
+
+    load_slice(BaoStockDataSource(client, evidence_sink=sink))
+
+    assert len(sink.records) == 7
+    history = [record for record in sink.records if record.endpoint == "query_history_k_data_plus"]
+    assert len(history) == 2
+    assert all(record.status is EvidenceStatus.SUCCESS for record in history)
+    assert history[0].rows[0][0] == "2024-01-02"
+    assert history[0].request_kwargs["adjustflag"] == "3"
+
+    client = FakeBaoStockClient()
+    client.fail_endpoint = "query_trade_dates"
+    sink = CollectingEvidenceSink()
+    with pytest.raises(BaoStockSourceError):
+        load_slice(BaoStockDataSource(client, evidence_sink=sink))
+    failed = sink.records[-1]
+    assert failed.endpoint == "query_trade_dates"
+    assert failed.status is EvidenceStatus.PROVIDER_ERROR
+    assert failed.provider_error_code == "1001"

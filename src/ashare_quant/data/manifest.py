@@ -93,6 +93,7 @@ class DataVersionManifest(BaseModel):
     created_at: datetime
     source: str = Field(min_length=1, max_length=128)
     source_request_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    source_evidence_manifest: FileManifest | None = None
     code_commit: str = Field(pattern=r"^[0-9a-f]{7,64}$")
     validation_status: ValidationStatus
     validation_report_path: str

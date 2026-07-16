@@ -19,6 +19,7 @@ data/normalized/
 data/manifests/
 data/reports/
 data/catalog/
+data/ingestion_runs/
 data/.staging/
 *.duckdb
 *.parquet

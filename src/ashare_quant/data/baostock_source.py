@@ -11,6 +11,12 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from ashare_quant.data.cross_table import MarketDataBatchValidator
+from ashare_quant.data.evidence import (
+    EvidenceStatus,
+    NullEvidenceSink,
+    ProviderEvidenceSink,
+    ProviderRequestEvidence,
+)
 from ashare_quant.data.schema import get_schema
 
 SOURCE = "baostock"
@@ -71,11 +77,17 @@ class BaoStockDataSlice:
 class BaoStockDataSource:
     """Fetch an explicit BaoStock universe and normalize it into project contracts."""
 
-    def __init__(self, client: BaoStockClient) -> None:
+    def __init__(
+        self,
+        client: BaoStockClient,
+        *,
+        evidence_sink: ProviderEvidenceSink | None = None,
+    ) -> None:
         self._client = client
+        self._evidence_sink = evidence_sink or NullEvidenceSink()
 
     @classmethod
-    def from_installed(cls) -> Self:
+    def from_installed(cls, *, evidence_sink: ProviderEvidenceSink | None = None) -> Self:
         """Create the anonymous real client from the optional BaoStock dependency."""
 
         try:
@@ -85,7 +97,7 @@ class BaoStockDataSource:
                 "BAOSTOCK_DEPENDENCY_MISSING",
                 "Install the optional 'baostock' dependency group.",
             ) from exc
-        return cls(bs)
+        return cls(bs, evidence_sink=evidence_sink)
 
     def load_slice(
         self,
@@ -459,21 +471,68 @@ class BaoStockDataSource:
         required_nonempty: bool,
         **kwargs: object,
     ) -> pd.DataFrame:
+        started_at = datetime.now(UTC)
         try:
             result = getattr(self._client, method_name)(*args, **kwargs)
         except Exception as exc:
+            self._record_evidence(
+                endpoint=method_name,
+                args=args,
+                kwargs=kwargs,
+                started_at=started_at,
+                status=EvidenceStatus.EXCEPTION,
+                error_message=str(exc),
+            )
             raise BaoStockSourceError(
                 "PROVIDER_REQUEST_FAILED",
                 str(exc),
                 endpoint=method_name,
             ) from exc
         if str(result.error_code) != "0":
+            self._record_evidence(
+                endpoint=method_name,
+                args=args,
+                kwargs=kwargs,
+                started_at=started_at,
+                status=EvidenceStatus.PROVIDER_ERROR,
+                error_code=str(result.error_code),
+                error_message=str(result.error_msg),
+            )
             raise BaoStockSourceError(
                 "PROVIDER_ERROR",
                 f"{result.error_code}: {result.error_msg}",
                 endpoint=method_name,
             )
         fields = [str(field) for field in result.fields]
+        rows: list[list[str]] = []
+        try:
+            while result.next():
+                rows.append([str(value) for value in result.get_row_data()])
+        except Exception as exc:
+            self._record_evidence(
+                endpoint=method_name,
+                args=args,
+                kwargs=kwargs,
+                started_at=started_at,
+                status=EvidenceStatus.EXCEPTION,
+                error_message=str(exc),
+                fields=fields,
+                rows=rows,
+            )
+            raise BaoStockSourceError(
+                "PROVIDER_ITERATION_FAILED",
+                str(exc),
+                endpoint=method_name,
+            ) from exc
+        self._record_evidence(
+            endpoint=method_name,
+            args=args,
+            kwargs=kwargs,
+            started_at=started_at,
+            status=EvidenceStatus.SUCCESS,
+            fields=fields,
+            rows=rows,
+        )
         missing = sorted(required_columns - set(fields))
         if missing:
             raise BaoStockSourceError(
@@ -481,25 +540,13 @@ class BaoStockDataSource:
                 f"Required fields are missing: {', '.join(missing)}",
                 endpoint=method_name,
             )
-        rows: list[list[str]] = []
-        try:
-            while result.next():
-                row = result.get_row_data()
-                if len(row) != len(fields):
-                    raise BaoStockSourceError(
-                        "PROVIDER_ROW_WIDTH_MISMATCH",
-                        f"Expected {len(fields)} values, observed {len(row)}.",
-                        endpoint=method_name,
-                    )
-                rows.append(row)
-        except BaoStockSourceError:
-            raise
-        except Exception as exc:
+        invalid_width = next((len(row) for row in rows if len(row) != len(fields)), None)
+        if invalid_width is not None:
             raise BaoStockSourceError(
-                "PROVIDER_ITERATION_FAILED",
-                str(exc),
+                "PROVIDER_ROW_WIDTH_MISMATCH",
+                f"Expected {len(fields)} values, observed {invalid_width}.",
                 endpoint=method_name,
-            ) from exc
+            )
         frame = pd.DataFrame(rows, columns=fields)
         if required_nonempty and frame.empty:
             raise BaoStockSourceError(
@@ -508,6 +555,34 @@ class BaoStockDataSource:
                 endpoint=method_name,
             )
         return frame
+
+    def _record_evidence(
+        self,
+        *,
+        endpoint: str,
+        args: tuple[object, ...],
+        kwargs: dict[str, object],
+        started_at: datetime,
+        status: EvidenceStatus,
+        error_code: str | None = None,
+        error_message: str | None = None,
+        fields: list[str] | None = None,
+        rows: list[list[str]] | None = None,
+    ) -> None:
+        self._evidence_sink.record(
+            ProviderRequestEvidence(
+                endpoint=endpoint,
+                request_args=args,
+                request_kwargs=kwargs,
+                started_at=started_at,
+                finished_at=datetime.now(UTC),
+                status=status,
+                provider_error_code=error_code,
+                provider_error_message=error_message,
+                fields=tuple(fields or ()),
+                rows=tuple(tuple(row) for row in (rows or ())),
+            )
+        )
 
     def _login(self) -> None:
         try:
