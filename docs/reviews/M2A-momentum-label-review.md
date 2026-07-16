@@ -157,4 +157,3 @@ Request hash:
 
 进入M2B：只基于`aligned_observations.parquet`实现每日Rank IC、IC汇总和五分组收益。
 先验证评价公式、横截面最小样本数量和缺失日处理，不先增加第二个因子，也不先做回测。
-

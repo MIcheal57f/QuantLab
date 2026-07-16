@@ -80,4 +80,3 @@ forward_return_t1_t5(t)
 - [因子与标签契约V1](../factor_label_contract_v1.md)
 - [因子与标签时间对齐比较](../comparisons/11-factor-label-alignment.md)
 - [M2A审核](../reviews/M2A-momentum-label-review.md)
-
