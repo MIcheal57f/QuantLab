@@ -59,6 +59,16 @@ from ashare_quant.data.publisher import (
     FrameBatchPublisher,
     FrameDatasetInput,
 )
+from ashare_quant.data.research_sample import (
+    ParentDataVersionReference,
+    ResearchSampleBuilder,
+    ResearchSampleError,
+    ResearchSampleManifest,
+    ResearchSampleMetrics,
+    ResearchSampleRequest,
+    ResearchSampleResult,
+    read_research_sample_manifest,
+)
 from ashare_quant.data.schema import SCHEMAS, TableSchema, get_schema
 from ashare_quant.data.tushare_source import (
     TushareDataSource,
@@ -115,10 +125,17 @@ __all__ = [
     "JsonlEvidenceRecorder",
     "MarketDataBatchValidator",
     "NullEvidenceSink",
+    "ParentDataVersionReference",
     "ProviderEvidenceSink",
     "ProviderRequestEvidence",
     "RawEvidenceManifest",
     "RawEvidencePublication",
+    "ResearchSampleBuilder",
+    "ResearchSampleError",
+    "ResearchSampleManifest",
+    "ResearchSampleMetrics",
+    "ResearchSampleRequest",
+    "ResearchSampleResult",
     "TableSchema",
     "TushareDataSource",
     "TushareMarketDay",
@@ -132,6 +149,7 @@ __all__ = [
     "build_file_manifest",
     "get_schema",
     "read_manifest",
+    "read_research_sample_manifest",
     "universe_source_request_hash",
     "write_manifest",
 ]
