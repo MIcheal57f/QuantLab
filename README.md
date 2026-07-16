@@ -9,7 +9,7 @@
 
 ## 当前状态
 
-`M1J - 可复现真实研究开发样本已完成`
+`M2A - 20日动量因子与T+1到T+5未来收益标签已完成`
 
 当前已完成项目边界、数据契约、五张规范表Schema、不可变Manifest、
 CSV/Parquet批次发布，以及Tushare和BaoStock两个隔离的数据适配器。
@@ -19,14 +19,19 @@ BaoStock路径不需要个人账号，已完成可恢复的五表行情采集，
 
 当前又从2024-05-20历史成员中确定性选择20只开发样本，采集2024-03-01至
 2024-06-21的75个真实交易日，使用研究样本Manifest绑定Universe、行情、
-源请求和代码提交。项目还不包含因子、回测或交易业务代码；显式历史涨跌停价
-也是进入模拟执行前必须补齐的已知缺口。
+源请求和代码提交。在此基础上已生成480行20日动量、380行T+1到T+5标签和
+380条最终对齐观测。系统明确识别`601155.SH`自2024-06-17退出CSI300后的
+5条非成员记录，并阻止其进入研究观测。
+
+项目仍不包含因子评价、组合、回测或交易业务代码；当前20只样本只用于验证时间语义和
+工程正确性，不能用于宣称动量因子有效。显式历史涨跌停价也是进入模拟执行前必须补齐的已知缺口。
 
 ## 关键文档
 
 - [项目范围](docs/project_scope.md)
 - [文档索引](docs/INDEX.md)
-- [当前阶段审核入口](docs/reviews/M1J-research-sample-review.md)
+- [当前阶段审核入口](docs/reviews/M2A-momentum-label-review.md)
+- [因子与标签契约V1](docs/factor_label_contract_v1.md)
 - [与 Qlib、RQAlpha 的定位比较](docs/comparisons/00-project-positioning.md)
 - [ADR-000：项目边界](docs/adr/ADR-000-project-boundary.md)
 
