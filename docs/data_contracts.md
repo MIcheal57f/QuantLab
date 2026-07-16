@@ -133,7 +133,55 @@ OHLC约束：`high >= max(open, close)`、`low <= min(open, close)`、`high >= l
 
 查询层必须显式指定 `price_mode=raw|forward|backward`；研究默认值将在实现ADR中决定，不能隐藏在数据文件中。
 
-## 9. `data_versions`
+## 9. `universes`
+
+一行表示一个有界历史股票池定义。
+
+| 字段 | 类型 | 约束/语义 |
+|---|---|---|
+| `universe_id` | string | 股票池稳定标识，例如`CSI300`。 |
+| `name` | string | 展示名称。 |
+| `universe_type` | enum | `INDEX_CONSTITUENTS`或`STATIC_RESEARCH`。 |
+| `benchmark_symbol` | string/null | 对应基准指数代码。 |
+| `expected_member_count` | int32 | 任一覆盖日期应有的成员数量，必须大于0。 |
+| `coverage_start` | date | 本数据版本能够证明的最早成员日期。 |
+| `coverage_end` | date | 本数据版本能够证明的最晚成员日期。 |
+| `source` | string | 成分来源。 |
+| `source_identifier` | string | 来源接口或外部股票池标识。 |
+| `market_available_at` | timestamp | 股票池定义最早可用于市场判断的时间。 |
+| `system_available_at` | timestamp | 本系统实际获取时间。 |
+| `data_version` | string | 发布版本。 |
+
+主键：`(data_version, universe_id)`。
+
+`coverage_start`和`coverage_end`是硬边界。查询模块不得把最后一期成员名单向覆盖区间之外静默延伸。
+
+## 10. `universe_memberships`
+
+一行表示一次上市实体在一个股票池中的连续有效区间。
+
+| 字段 | 类型 | 约束/语义 |
+|---|---|---|
+| `universe_id` | string | 外键到`universes`。 |
+| `listing_id` | string | 外键到`instruments`，不直接使用可能复用的股票代码。 |
+| `effective_from` | date | 在本发布覆盖范围内开始属于股票池的日期。 |
+| `effective_to` | date | 在本发布覆盖范围内最后属于股票池的日期。 |
+| `market_available_at` | timestamp | 该成员资格可用于历史决策的最早时间。 |
+| `system_available_at` | timestamp | 本系统实际获取时间。 |
+| `source` | string | 成分来源。 |
+| `data_version` | string | 发布版本。 |
+
+主键：`(data_version, universe_id, listing_id, effective_from)`。
+
+批次必须保证：
+
+- 成员引用已知股票池和上市实体。
+- 成员区间位于股票池覆盖范围以及证券上市、退市范围内。
+- 同一股票在同一股票池中的区间不得重叠。
+- 覆盖范围内任一日期的有效成员数等于`expected_member_count`。
+- 研究查询必须同时指定`universe_id`、`on_date`、`data_version`和`as_of`。
+
+## 11. `data_versions`
 
 一行表示一次可用于研究或模拟的数据发布。
 
@@ -157,7 +205,7 @@ OHLC约束：`high >= max(open, close)`、`low <= min(open, close)`、`high >= l
 
 M1H开始，真实供应商发布使用Manifest schema v2，并将原始证据Manifest纳入最终内容哈希。
 
-## 10. `ingestion_runs`
+## 12. `ingestion_runs`
 
 记录一次采集、规范化和发布过程。
 
@@ -177,7 +225,7 @@ M1H开始，真实供应商发布使用Manifest schema v2，并将原始证据Ma
 `PUBLISHING`、`PUBLISHED`和`FAILED`，并通过`state.json`保存当前状态、`history.jsonl`
 追加保存历史。原始响应和规范检查点的具体契约见[采集与发布工作流V1](ingestion_workflow_v1.md)。
 
-## 11. Repository查询契约
+## 13. Repository查询契约
 
 计划中的核心接口：
 
@@ -202,7 +250,22 @@ load_bars(
 - 同一主键存在重复行。
 - 指定交易日的数据覆盖低于配置阈值。
 
-## 12. 数据校验分级
+股票池查询接口：
+
+```python
+members(
+    universe_id,
+    on_date,
+    *,
+    data_version,
+    as_of,
+)
+```
+
+返回`on_date`当天属于股票池的上市实体。查询日期超出覆盖区间、成员尚未在`as_of`
+可见、成员数量不符或引用缺失时必须失败，不能回退到当前成分名单。
+
+## 14. 数据校验分级
 
 ### 核心市场批次校验
 
@@ -236,7 +299,7 @@ load_bars(
 
 告警是否升级为阻断由配置决定，但报告必须结构化保存。
 
-## 13. 延后定义
+## 15. 延后定义
 
 - 基本面事实表和公告修订表在加入价值/质量因子前定义。
 - 行业分类历史在实现行业中性化前定义。

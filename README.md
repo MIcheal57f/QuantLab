@@ -9,19 +9,20 @@
 
 ## 当前状态
 
-`M1H - BaoStock真实数据可恢复采集与不可变发布已完成`
+`M1I - CSI300历史股票池与幸存者偏差防护已完成`
 
 当前已完成项目边界、数据契约、五张规范表Schema、不可变Manifest、
 CSV/Parquet批次发布，以及Tushare和BaoStock两个隔离的数据适配器。
-BaoStock路径不需要个人账号，已用两只真实股票完成原始响应存档、五表检查点、
-Parquet发布、Manifest哈希验证和重复运行幂等验收。网络成功后发布中断可以从检查点恢复，
-无需重新下载。项目还不包含因子、回测或交易业务代码；显式历史涨跌停价也是进入模拟执行前必须补齐的已知缺口。
+BaoStock路径不需要个人账号，已完成可恢复的五表行情采集，并发布2024-05-20至
+2024-06-21的真实CSI300历史股票池。系统识别出2024-06-17的12进12出，
+能够按日期返回当时恰好300只成员，避免使用当前名单回填历史。项目还不包含因子、
+回测或交易业务代码；显式历史涨跌停价也是进入模拟执行前必须补齐的已知缺口。
 
 ## 关键文档
 
 - [项目范围](docs/project_scope.md)
 - [文档索引](docs/INDEX.md)
-- [当前阶段审核入口](docs/reviews/M1H-recoverable-ingestion-review.md)
+- [当前阶段审核入口](docs/reviews/M1I-historical-universe-review.md)
 - [与 Qlib、RQAlpha 的定位比较](docs/comparisons/00-project-positioning.md)
 - [ADR-000：项目边界](docs/adr/ADR-000-project-boundary.md)
 

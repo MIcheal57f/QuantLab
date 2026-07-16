@@ -6,10 +6,12 @@ import hashlib
 import json
 import re
 import shutil
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Protocol
 
 import pandas as pd
 
@@ -25,6 +27,7 @@ from ashare_quant.data.manifest import (
     write_manifest,
 )
 from ashare_quant.data.schema import get_schema
+from ashare_quant.data.universe import UNIVERSE_TABLES
 
 _DATA_VERSION_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$")
 _COMMIT_PATTERN = re.compile(r"^[0-9a-f]{7,64}$")
@@ -34,8 +37,19 @@ _DATE_COLUMNS = {
     "bars_daily": "trading_date",
     "daily_status": "trading_date",
     "adjustment_factors": "effective_date",
+    "universes": "coverage_start",
+    "universe_memberships": "effective_from",
 }
 PUBLISHED_MARKET_TABLES = CORE_MARKET_TABLES | {"adjustment_factors"}
+PUBLISHED_UNIVERSE_TABLES = UNIVERSE_TABLES
+
+
+class BatchFrameValidator(Protocol):
+    """Cross-table validator selected for one explicit publication table set."""
+
+    name: str
+
+    def validate(self, tables: Mapping[str, pd.DataFrame]) -> Mapping[str, pd.DataFrame]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,7 +115,7 @@ class FrameDatasetInput:
 
 @dataclass(frozen=True, slots=True)
 class FrameBatchPublicationRequest:
-    """Five normalized market tables plus their raw source evidence."""
+    """One exact normalized table set plus its raw source evidence."""
 
     datasets: tuple[FrameDatasetInput, ...]
     data_version: str
@@ -500,11 +514,18 @@ class CsvBatchPublisher:
 
 
 class FrameBatchPublisher:
-    """Publish five normalized frames with raw evidence and restart-safe ownership."""
+    """Publish an exact normalized frame batch with raw evidence and safe ownership."""
 
-    def __init__(self, *, data_root: Path) -> None:
+    def __init__(
+        self,
+        *,
+        data_root: Path,
+        required_tables: frozenset[str] = PUBLISHED_MARKET_TABLES,
+        batch_validator: BatchFrameValidator | None = None,
+    ) -> None:
         self.data_root = data_root
-        self.cross_table_validator = MarketDataBatchValidator()
+        self.required_tables = required_tables
+        self.batch_validator = batch_validator or MarketDataBatchValidator()
 
     def publish(self, request: FrameBatchPublicationRequest) -> FrameBatchPublicationResult:
         """Validate twice, recover owned orphan outputs, and write Manifest last."""
@@ -564,9 +585,7 @@ class FrameBatchPublisher:
                     table_name=table_name,
                     expected_rows=len(frame),
                 )
-            self.cross_table_validator.validate(
-                {name: restored_frames[name] for name in CORE_MARKET_TABLES}
-            )
+            self.batch_validator.validate(restored_frames)
 
             dataset_manifests = tuple(
                 DatasetManifest(
@@ -595,7 +614,10 @@ class FrameBatchPublisher:
                 datasets=dataset_manifests,
             )
             report = {
-                "cross_table_validation": "PASSED",
+                "batch_validation": {
+                    "name": self.batch_validator.name,
+                    "status": "PASSED",
+                },
                 "created_at": request.created_at.isoformat(),
                 "data_version": request.data_version,
                 "datasets": {
@@ -652,8 +674,8 @@ class FrameBatchPublisher:
         names = [dataset.table_name for dataset in request.datasets]
         if len(names) != len(set(names)):
             raise ValueError("Frame batch cannot contain duplicate table names.")
-        missing = sorted(PUBLISHED_MARKET_TABLES - set(names))
-        extra = sorted(set(names) - PUBLISHED_MARKET_TABLES)
+        missing = sorted(self.required_tables - set(names))
+        extra = sorted(set(names) - self.required_tables)
         if missing or extra:
             details = []
             if missing:
@@ -661,11 +683,11 @@ class FrameBatchPublisher:
             if extra:
                 details.append(f"extra={','.join(extra)}")
             raise DataValidationError(
-                "published_market_data_batch",
+                "published_frame_batch",
                 [
                     ValidationIssue(
                         code="INVALID_PUBLISHED_TABLE_SET",
-                        message="Five-table publication requires the exact table set: "
+                        message="Publication requires the configured exact table set: "
                         + "; ".join(details),
                     )
                 ],
@@ -701,7 +723,7 @@ class FrameBatchPublisher:
                         )
                     ],
                 )
-        self.cross_table_validator.validate({name: frames[name] for name in CORE_MARKET_TABLES})
+        self.batch_validator.validate(frames)
         return frames
 
     @staticmethod

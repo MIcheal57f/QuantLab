@@ -409,6 +409,53 @@ def _adjustment_checks(frame: pd.DataFrame) -> list[ValidationIssue]:
     return issues
 
 
+def _universe_checks(frame: pd.DataFrame) -> list[ValidationIssue]:
+    issues = _timestamp_order_check(frame)
+    coverage_start = pd.to_datetime(frame["coverage_start"], errors="coerce")
+    coverage_end = pd.to_datetime(frame["coverage_end"], errors="coerce")
+    invalid_range = coverage_start.notna() & coverage_end.notna() & (coverage_end < coverage_start)
+    if invalid_range.any():
+        issues.append(
+            _issue_from_mask(
+                frame,
+                invalid_range,
+                code="UNIVERSE_COVERAGE_REVERSED",
+                message="coverage_end cannot precede coverage_start.",
+            )
+        )
+
+    member_count = _numeric(frame, "expected_member_count")
+    invalid_count = member_count.notna() & (member_count <= 0)
+    if invalid_count.any():
+        issues.append(
+            _issue_from_mask(
+                frame,
+                invalid_count,
+                code="NON_POSITIVE_UNIVERSE_SIZE",
+                message="expected_member_count must be greater than zero.",
+                column="expected_member_count",
+            )
+        )
+    return issues
+
+
+def _universe_membership_checks(frame: pd.DataFrame) -> list[ValidationIssue]:
+    issues = _timestamp_order_check(frame)
+    effective_from = pd.to_datetime(frame["effective_from"], errors="coerce")
+    effective_to = pd.to_datetime(frame["effective_to"], errors="coerce")
+    invalid_range = effective_from.notna() & effective_to.notna() & (effective_to < effective_from)
+    if invalid_range.any():
+        issues.append(
+            _issue_from_mask(
+                frame,
+                invalid_range,
+                code="MEMBERSHIP_RANGE_REVERSED",
+                message="effective_to cannot precede effective_from.",
+            )
+        )
+    return issues
+
+
 def _column(
     name: str,
     kind: ColumnKind,
@@ -521,6 +568,46 @@ ADJUSTMENT_FACTORS_SCHEMA = TableSchema(
     checks=(_adjustment_checks,),
 )
 
+UNIVERSES_SCHEMA = TableSchema(
+    name="universes",
+    columns=(
+        _column("universe_id", ColumnKind.STRING),
+        _column("name", ColumnKind.STRING),
+        _column(
+            "universe_type",
+            ColumnKind.STRING,
+            allowed={"INDEX_CONSTITUENTS", "STATIC_RESEARCH"},
+        ),
+        _column("benchmark_symbol", ColumnKind.STRING, nullable=True),
+        _column("expected_member_count", ColumnKind.INTEGER),
+        _column("coverage_start", ColumnKind.DATE),
+        _column("coverage_end", ColumnKind.DATE),
+        _column("source", ColumnKind.STRING),
+        _column("source_identifier", ColumnKind.STRING),
+        _column("market_available_at", ColumnKind.TIMESTAMP),
+        _column("system_available_at", ColumnKind.TIMESTAMP),
+        _column("data_version", ColumnKind.STRING),
+    ),
+    primary_key=("data_version", "universe_id"),
+    checks=(_universe_checks,),
+)
+
+UNIVERSE_MEMBERSHIPS_SCHEMA = TableSchema(
+    name="universe_memberships",
+    columns=(
+        _column("universe_id", ColumnKind.STRING),
+        _column("listing_id", ColumnKind.STRING),
+        _column("effective_from", ColumnKind.DATE),
+        _column("effective_to", ColumnKind.DATE),
+        _column("market_available_at", ColumnKind.TIMESTAMP),
+        _column("system_available_at", ColumnKind.TIMESTAMP),
+        _column("source", ColumnKind.STRING),
+        _column("data_version", ColumnKind.STRING),
+    ),
+    primary_key=("data_version", "universe_id", "listing_id", "effective_from"),
+    checks=(_universe_membership_checks,),
+)
+
 SCHEMAS: Mapping[str, TableSchema] = MappingProxyType(
     {
         schema.name: schema
@@ -530,6 +617,8 @@ SCHEMAS: Mapping[str, TableSchema] = MappingProxyType(
             BARS_DAILY_SCHEMA,
             DAILY_STATUS_SCHEMA,
             ADJUSTMENT_FACTORS_SCHEMA,
+            UNIVERSES_SCHEMA,
+            UNIVERSE_MEMBERSHIPS_SCHEMA,
         )
     }
 )

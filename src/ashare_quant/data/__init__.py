@@ -7,6 +7,13 @@ from ashare_quant.data.baostock_source import (
     BaoStockResult,
     BaoStockSourceError,
 )
+from ashare_quant.data.baostock_universe import (
+    SUPPORTED_BAOSTOCK_UNIVERSES,
+    BaoStockUniverseSlice,
+    BaoStockUniverseSource,
+    BaoStockUniverseSpec,
+    universe_source_request_hash,
+)
 from ashare_quant.data.cross_table import CORE_MARKET_TABLES, MarketDataBatchValidator
 from ashare_quant.data.csv_adapter import ContractCsvAdapter
 from ashare_quant.data.errors import DataValidationError, ValidationIssue
@@ -39,6 +46,7 @@ from ashare_quant.data.manifest import (
     write_manifest,
 )
 from ashare_quant.data.publisher import (
+    PUBLISHED_UNIVERSE_TABLES,
     CsvBatchPublicationRequest,
     CsvBatchPublicationResult,
     CsvBatchPublisher,
@@ -58,10 +66,19 @@ from ashare_quant.data.tushare_source import (
     TushareProClient,
     TushareSourceError,
 )
+from ashare_quant.data.universe import (
+    UNIVERSE_TABLES,
+    UniverseBatchValidator,
+    UniverseQueryError,
+    UniverseRepository,
+)
 
 __all__ = [
     "CORE_MARKET_TABLES",
+    "PUBLISHED_UNIVERSE_TABLES",
     "SCHEMAS",
+    "SUPPORTED_BAOSTOCK_UNIVERSES",
+    "UNIVERSE_TABLES",
     "BaoStockClient",
     "BaoStockDataSlice",
     "BaoStockDataSource",
@@ -70,6 +87,9 @@ __all__ = [
     "BaoStockIngestionRunner",
     "BaoStockResult",
     "BaoStockSourceError",
+    "BaoStockUniverseSlice",
+    "BaoStockUniverseSource",
+    "BaoStockUniverseSpec",
     "CheckpointManifest",
     "ContractCsvAdapter",
     "CsvBatchPublicationRequest",
@@ -104,10 +124,14 @@ __all__ = [
     "TushareMarketDay",
     "TushareProClient",
     "TushareSourceError",
+    "UniverseBatchValidator",
+    "UniverseQueryError",
+    "UniverseRepository",
     "ValidationIssue",
     "ValidationStatus",
     "build_file_manifest",
     "get_schema",
     "read_manifest",
+    "universe_source_request_hash",
     "write_manifest",
 ]
