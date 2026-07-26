@@ -1,6 +1,7 @@
 """Deterministic portfolio construction from verified research artifacts."""
 
 from ashare_quant.portfolio.target_portfolio import (
+    BoundTargetPortfolio,
     FactorScoreInput,
     ParentFactorSignalReference,
     TargetPortfolioBuilder,
@@ -9,10 +10,12 @@ from ashare_quant.portfolio.target_portfolio import (
     TargetPortfolioMetrics,
     TargetPortfolioRequest,
     TargetPortfolioResult,
+    load_bound_target_portfolio,
     read_target_portfolio_manifest,
 )
 
 __all__ = [
+    "BoundTargetPortfolio",
     "FactorScoreInput",
     "ParentFactorSignalReference",
     "TargetPortfolioBuilder",
@@ -21,5 +24,6 @@ __all__ = [
     "TargetPortfolioMetrics",
     "TargetPortfolioRequest",
     "TargetPortfolioResult",
+    "load_bound_target_portfolio",
     "read_target_portfolio_manifest",
 ]

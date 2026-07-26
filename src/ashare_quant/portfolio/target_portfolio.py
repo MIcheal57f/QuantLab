@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -230,6 +231,18 @@ class TargetPortfolioResult:
 
 
 @dataclass(frozen=True, slots=True)
+class BoundTargetPortfolio:
+    """Verified M3A target positions and their label-free score rows."""
+
+    manifest: TargetPortfolioManifest
+    manifest_path: Path
+    target_positions_path: Path
+    target_positions: pd.DataFrame
+    composite_scores_path: Path
+    composite_scores: pd.DataFrame
+
+
+@dataclass(frozen=True, slots=True)
 class _ComputedTargetPortfolio:
     components: pd.DataFrame
     scores: pd.DataFrame
@@ -366,6 +379,44 @@ class TargetPortfolioBuilder:
 
 def read_target_portfolio_manifest(source: Path) -> TargetPortfolioManifest:
     return TargetPortfolioManifest.model_validate_json(source.read_text(encoding="utf-8"))
+
+
+def load_bound_target_portfolio(
+    *,
+    target_root: Path,
+    target_portfolio_id: str,
+) -> BoundTargetPortfolio:
+    """Verify an M3A artifact before order planning or backtest use."""
+
+    if not re.fullmatch(_SAFE_ID, target_portfolio_id):
+        raise TargetPortfolioError(
+            "INVALID_TARGET_PORTFOLIO_ID",
+            f"Unsafe target_portfolio_id: {target_portfolio_id}",
+        )
+    root = target_root.resolve()
+    manifest_path = root / "target_portfolios" / target_portfolio_id / "manifest.json"
+    if not manifest_path.is_file():
+        raise TargetPortfolioError(
+            "TARGET_PORTFOLIO_MANIFEST_NOT_FOUND",
+            f"Target portfolio manifest does not exist: {manifest_path}",
+        )
+    manifest = read_target_portfolio_manifest(manifest_path)
+    if manifest.request.target_portfolio_id != target_portfolio_id:
+        raise TargetPortfolioError(
+            "TARGET_PORTFOLIO_ID_MISMATCH",
+            "Manifest contains "
+            f"{manifest.request.target_portfolio_id}, expected {target_portfolio_id}.",
+        )
+    _verify_manifest_files(root=root, manifest=manifest)
+    paths = _manifest_paths(root, manifest)
+    return BoundTargetPortfolio(
+        manifest=manifest,
+        manifest_path=manifest_path,
+        target_positions_path=paths["targets"],
+        target_positions=pd.read_parquet(paths["targets"], engine="pyarrow"),
+        composite_scores_path=paths["scores"],
+        composite_scores=pd.read_parquet(paths["scores"], engine="pyarrow"),
+    )
 
 
 def _compute_target_portfolio(
