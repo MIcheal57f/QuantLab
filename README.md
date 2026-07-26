@@ -9,7 +9,7 @@
 
 ## 当前状态
 
-`M3A - 多因子评分与目标组合已完成`
+`M3B - 账户快照与T+1订单意图已完成`
 
 当前已完成项目边界、数据契约、五张规范表Schema、不可变Manifest、
 CSV/Parquet批次发布，以及Tushare和BaoStock两个隔离的数据适配器。
@@ -46,18 +46,22 @@ Q5-Q1平均未来收益仍为1.705690%。这个小样本差异只用于验证预
 M2研究基础设施阶段至此结束，不再优先增加更多技术因子。当前已直接从三个无标签因子
 数据集构建等权综合分，完成每5个交易日Top 5选股、每股19%目标权重和5%现金预留。
 真实产物覆盖24个信号日和5次调仓，最后信号日为2024-06-21。组合层只输出目标权重，
-尚未生成订单、成交、账户或回测收益。20只股票和19个评价日只用于
+不直接生成订单或修改账户。20只股票和19个评价日只用于
 验证公式与工程正确性，不能用于宣称任何因子长期有效。相邻日期的T+1到T+5标签存在
 重叠，也不能把分组收益直接连乘成策略净值。显式历史涨跌停价仍是进入模拟执行前必须补齐的已知缺口。
+
+当前又从首个Top 5目标和100万元空仓账户生成5笔T+1买入意图。订单按T日收盘价估算并
+向下取整到100股，执行日由交易日历确定为2024-05-21；预计买入945,538元，成本前保留
+54,462元。订单仍只是计划，尚未检查T+1停牌、涨跌停、费用或滑点，也没有修改账户。
 
 ## 关键文档
 
 - [项目范围](docs/project_scope.md)
 - [文档索引](docs/INDEX.md)
-- [当前阶段审核入口](docs/reviews/M3A-target-portfolio-review.md)
-- [多因子评分与目标组合契约V1](docs/target_portfolio_contract_v1.md)
-- [目标组合构建实现比较](docs/comparisons/16-target-portfolio-construction.md)
-- [ADR-016：无标签目标组合输入](docs/adr/ADR-016-label-free-target-portfolio.md)
+- [当前阶段审核入口](docs/reviews/M3B-order-plan-review.md)
+- [账户快照与订单意图契约V1](docs/order_plan_contract_v1.md)
+- [订单计划边界实现比较](docs/comparisons/17-order-plan-boundary.md)
+- [ADR-017：订单计划与Broker成交分离](docs/adr/ADR-017-plan-orders-before-broker-execution.md)
 - [与 Qlib、RQAlpha 的定位比较](docs/comparisons/00-project-positioning.md)
 - [ADR-000：项目边界](docs/adr/ADR-000-project-boundary.md)
 
