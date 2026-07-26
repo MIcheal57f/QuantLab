@@ -193,6 +193,13 @@ class OrderPlanResult:
 
 
 @dataclass(frozen=True, slots=True)
+class BoundOrderPlan:
+    manifest: OrderPlanManifest
+    manifest_path: Path
+    order_intents: pd.DataFrame
+
+
+@dataclass(frozen=True, slots=True)
 class _ComputedOrderPlan:
     orders: pd.DataFrame
     metrics: OrderPlanMetrics
@@ -338,6 +345,30 @@ class OrderPlanBuilder:
 
 def read_order_plan_manifest(source: Path) -> OrderPlanManifest:
     return OrderPlanManifest.model_validate_json(source.read_text(encoding="utf-8"))
+
+
+def load_bound_order_plan(*, order_root: Path, order_plan_id: str) -> BoundOrderPlan:
+    root = order_root.resolve()
+    manifest_path = root / "order_plans" / order_plan_id / "manifest.json"
+    if not manifest_path.is_file():
+        raise OrderPlanError(
+            "ORDER_PLAN_MANIFEST_NOT_FOUND", f"Order plan manifest does not exist: {manifest_path}"
+        )
+    manifest = read_order_plan_manifest(manifest_path)
+    if manifest.request.order_plan_id != order_plan_id:
+        raise OrderPlanError(
+            "ORDER_PLAN_ID_MISMATCH",
+            f"Manifest contains {manifest.request.order_plan_id}, expected {order_plan_id}.",
+        )
+    _verify_file(root, manifest.order_intents_file)
+    path = root / manifest.order_intents_file.relative_path
+    orders = pd.read_parquet(path, engine="pyarrow")
+    _validate_orders(
+        orders,
+        expected_rows=manifest.order_intents_file.row_count,
+        lot_size=manifest.request.lot_size,
+    )
+    return BoundOrderPlan(manifest=manifest, manifest_path=manifest_path, order_intents=orders)
 
 
 def _compute_order_plan(

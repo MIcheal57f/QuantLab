@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 import ashare_quant.execution.order_plan as order_plan_module
-from ashare_quant.execution import OrderPlanBuilder, OrderPlanError
+from ashare_quant.execution import OrderPlanBuilder, OrderPlanError, load_bound_order_plan
 from tests.integration.data.test_research_sample import CREATED_AT
 from tests.unit.execution.test_order_plan import _prices, _targets, request
 
@@ -73,11 +73,15 @@ def test_publication_is_idempotent_and_detects_tampering(
 
     first = builder.build(request())
     second = builder.build(request())
+    bound = load_bound_order_plan(
+        order_root=tmp_path / "orders", order_plan_id=request().order_plan_id
+    )
     with first.order_intents_path.open("ab") as handle:
         handle.write(b"tampered")
 
     assert not first.idempotent_reuse
     assert second.idempotent_reuse
+    assert len(bound.order_intents) == 2
     with pytest.raises(OrderPlanError) as captured:
         builder.build(request())
     assert captured.value.code == "ORDER_PLAN_FILE_CHANGED"
