@@ -9,7 +9,7 @@
 
 ## 当前状态
 
-`M2D - 可扩展价格因子接口与5日反转因子已完成`
+`M2E - 20日波动率与研究基础设施阶段已完成，下一步进入M3组合与回测`
 
 当前已完成项目边界、数据契约、五张规范表Schema、不可变Manifest、
 CSV/Parquet批次发布，以及Tushare和BaoStock两个隔离的数据适配器。
@@ -38,19 +38,24 @@ Q5-Q1平均未来收益仍为1.705690%。这个小样本差异只用于验证预
 -1.703145%；预处理后仍为负。这个结果说明扩展链路能够诚实保留不支持研究假设的结果，
 不能解释为反转因子有效。
 
-项目仍不包含多因子合成、组合、回测或交易业务代码。当前因子接口也只覆盖复权收盘价类因子，
-还没有验证滚动波动率、成交额或基本面输入。20只股票和19个评价日只用于
-验证公式与工程正确性，不能用于宣称动量或反转因子长期有效。相邻日期的T+1到T+5标签存在
+当前又完成`volatility_20`滚动波动率因子。V3数据集逐行记录窗口起止日期和观测数；
+所有480个有效因子行都由21个连续复权价格形成20个日收益率，并使用`ddof=1`样本标准差。
+真实短样本Rank IC均值为-0.026315，低波动减高波动平均未来收益为-1.323359%；预处理后
+结论未改变。这个负结果被原样保存，不能解释为低波动因子有效。
+
+M2研究基础设施阶段至此结束，不再优先增加更多技术因子。下一阶段直接进入多因子评分、
+Top N、权重、调仓、回测、订单、成交、账户和风险控制。20只股票和19个评价日只用于
+验证公式与工程正确性，不能用于宣称任何因子长期有效。相邻日期的T+1到T+5标签存在
 重叠，也不能把分组收益直接连乘成策略净值。显式历史涨跌停价仍是进入模拟执行前必须补齐的已知缺口。
 
 ## 关键文档
 
 - [项目范围](docs/project_scope.md)
 - [文档索引](docs/INDEX.md)
-- [当前阶段审核入口](docs/reviews/M2D-factor-extension-review.md)
-- [因子定义与注册契约V1](docs/factor_definition_contract_v1.md)
-- [因子扩展接口实现比较](docs/comparisons/14-factor-extension.md)
-- [ADR-013：因子定义接口与注册表](docs/adr/ADR-013-factor-definition-registry.md)
+- [当前阶段审核入口](docs/reviews/M2E-rolling-volatility-review.md)
+- [因子定义与注册契约V2](docs/factor_definition_contract_v2.md)
+- [研究到组合的阶段转换比较](docs/comparisons/15-research-to-portfolio-transition.md)
+- [ADR-015：结束M2并进入组合与回测](docs/adr/ADR-015-close-factor-stage-enter-portfolio.md)
 - [与 Qlib、RQAlpha 的定位比较](docs/comparisons/00-project-positioning.md)
 - [ADR-000：项目边界](docs/adr/ADR-000-project-boundary.md)
 
