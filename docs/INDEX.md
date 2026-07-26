@@ -2,7 +2,7 @@
 
 ## 当前审核入口
 
-- [M3B：账户快照与T+1订单意图审核](reviews/M3B-order-plan-review.md)
+- [M3C：执行限价与Broker模拟成交审核](reviews/M3C-broker-simulation-review.md)
 
 每完成一个阶段，先阅读对应的审核文档，再按审核文档给出的顺序查看证据、比较、契约和 ADR。
 
@@ -18,6 +18,7 @@
 - [RQAlpha 数据层证据](research/rqalpha-data-evidence.md)
 - [真实 A 股数据源官方证据](research/real-data-source-evidence.md)
 - [BaoStock真实联网证据](research/baostock-live-evidence.md)
+- [A股日频执行规则证据](research/a-share-execution-rule-evidence.md)
 
 证据文档用于核实结论是否真的来自源码。普通审核不需要逐行阅读；当比较文档中的判断有疑问时，再沿文件路径和符号回到源码。
 
@@ -41,6 +42,7 @@
 - [从因子研究转向组合与回测的实现比较](comparisons/15-research-to-portfolio-transition.md)
 - [目标组合构建实现比较](comparisons/16-target-portfolio-construction.md)
 - [订单计划边界实现比较](comparisons/17-order-plan-boundary.md)
+- [执行限价与Broker边界实现比较](comparisons/18-execution-limit-and-broker-boundary.md)
 - [ADR-001：数据模型与存储](adr/ADR-001-data-model.md)
 - [ADR-002：Point-in-time](adr/ADR-002-point-in-time.md)
 - [ADR-003：数据发布协议](adr/ADR-003-data-publication.md)
@@ -58,6 +60,8 @@
 - [ADR-015：三个代表性因子后结束M2并进入组合与回测](adr/ADR-015-close-factor-stage-enter-portfolio.md)
 - [ADR-016：目标组合从无标签因子信号构建](adr/ADR-016-label-free-target-portfolio.md)
 - [ADR-017：订单计划与Broker成交严格分离](adr/ADR-017-plan-orders-before-broker-execution.md)
+- [ADR-018：缺失显式限价时使用有界推导覆盖表](adr/ADR-018-bounded-price-limit-derivation.md)
+- [ADR-019：Broker结果与账户账本分离](adr/ADR-019-broker-outcomes-before-account-ledger.md)
 
 ## 数据契约
 
@@ -75,6 +79,8 @@
 - [因子定义与注册契约V2](factor_definition_contract_v2.md)
 - [多因子评分与目标组合契约V1](target_portfolio_contract_v1.md)
 - [账户快照与订单意图契约V1](order_plan_contract_v1.md)
+- [执行限价覆盖表契约V1](execution_price_limit_contract_v1.md)
+- [Broker模拟执行契约V1](broker_simulation_contract_v1.md)
 
 数据契约是后续代码实现的依据。代码字段、主键、时间语义和校验规则必须与该文档保持一致；改变契约前必须先修改文档和对应 ADR。
 
@@ -97,3 +103,4 @@
 - [M2E：20日波动率、窗口审计与M2收口审核](reviews/M2E-rolling-volatility-review.md)
 - [M3A：多因子评分与目标组合审核](reviews/M3A-target-portfolio-review.md)
 - [M3B：账户快照与T+1订单意图审核](reviews/M3B-order-plan-review.md)
+- [M3C：执行限价与Broker模拟成交审核](reviews/M3C-broker-simulation-review.md)

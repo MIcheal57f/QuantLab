@@ -9,7 +9,7 @@
 
 ## 当前状态
 
-`M3B - 账户快照与T+1订单意图已完成`
+`M3C - 执行限价与Broker模拟成交已完成`
 
 当前已完成项目边界、数据契约、五张规范表Schema、不可变Manifest、
 CSV/Parquet批次发布，以及Tushare和BaoStock两个隔离的数据适配器。
@@ -52,16 +52,28 @@ M2研究基础设施阶段至此结束，不再优先增加更多技术因子。
 
 当前又从首个Top 5目标和100万元空仓账户生成5笔T+1买入意图。订单按T日收盘价估算并
 向下取整到100股，执行日由交易日历确定为2024-05-21；预计买入945,538元，成本前保留
-54,462元。订单仍只是计划，尚未检查T+1停牌、涨跌停、费用或滑点，也没有修改账户。
+54,462元。订单仍只是计划，没有直接修改账户。
+
+当前又为缺少显式涨跌停价的BaoStock样本发布独立执行限价覆盖表。2024-03-01至
+2024-06-21共1,500行，其中主板1,200行按10%、创业板300行按20%推导；所有观察日高低价
+都位于推导区间内。该规则只支持当前2024长期上市样本，不回写原始行情，也不泛化为完整
+历年规则库。
+
+首批5笔订单已由Broker按2024-05-21开盘价和5bp不利滑点模拟执行，5笔全部成交，买入金额
+943,464.00元，佣金283.04元，费用后暂算现金56,252.96元。停牌、涨停买入、跌停卖出、
+限价缺失和费用后现金不足均有结构化拒绝测试。Broker只发布成交结果；现金与持仓尚未由
+账户账本正式更新。
 
 ## 关键文档
 
 - [项目范围](docs/project_scope.md)
 - [文档索引](docs/INDEX.md)
-- [当前阶段审核入口](docs/reviews/M3B-order-plan-review.md)
-- [账户快照与订单意图契约V1](docs/order_plan_contract_v1.md)
-- [订单计划边界实现比较](docs/comparisons/17-order-plan-boundary.md)
-- [ADR-017：订单计划与Broker成交分离](docs/adr/ADR-017-plan-orders-before-broker-execution.md)
+- [当前阶段审核入口](docs/reviews/M3C-broker-simulation-review.md)
+- [执行限价覆盖表契约V1](docs/execution_price_limit_contract_v1.md)
+- [Broker模拟执行契约V1](docs/broker_simulation_contract_v1.md)
+- [执行限价与Broker边界实现比较](docs/comparisons/18-execution-limit-and-broker-boundary.md)
+- [ADR-018：有界执行限价推导](docs/adr/ADR-018-bounded-price-limit-derivation.md)
+- [ADR-019：Broker结果与账户账本分离](docs/adr/ADR-019-broker-outcomes-before-account-ledger.md)
 - [与 Qlib、RQAlpha 的定位比较](docs/comparisons/00-project-positioning.md)
 - [ADR-000：项目边界](docs/adr/ADR-000-project-boundary.md)
 
