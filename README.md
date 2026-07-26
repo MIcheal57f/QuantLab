@@ -9,7 +9,7 @@
 
 ## 当前状态
 
-`M2E - 20日波动率与研究基础设施阶段已完成，下一步进入M3组合与回测`
+`M3A - 多因子评分与目标组合已完成`
 
 当前已完成项目边界、数据契约、五张规范表Schema、不可变Manifest、
 CSV/Parquet批次发布，以及Tushare和BaoStock两个隔离的数据适配器。
@@ -43,8 +43,10 @@ Q5-Q1平均未来收益仍为1.705690%。这个小样本差异只用于验证预
 真实短样本Rank IC均值为-0.026315，低波动减高波动平均未来收益为-1.323359%；预处理后
 结论未改变。这个负结果被原样保存，不能解释为低波动因子有效。
 
-M2研究基础设施阶段至此结束，不再优先增加更多技术因子。下一阶段直接进入多因子评分、
-Top N、权重、调仓、回测、订单、成交、账户和风险控制。20只股票和19个评价日只用于
+M2研究基础设施阶段至此结束，不再优先增加更多技术因子。当前已直接从三个无标签因子
+数据集构建等权综合分，完成每5个交易日Top 5选股、每股19%目标权重和5%现金预留。
+真实产物覆盖24个信号日和5次调仓，最后信号日为2024-06-21。组合层只输出目标权重，
+尚未生成订单、成交、账户或回测收益。20只股票和19个评价日只用于
 验证公式与工程正确性，不能用于宣称任何因子长期有效。相邻日期的T+1到T+5标签存在
 重叠，也不能把分组收益直接连乘成策略净值。显式历史涨跌停价仍是进入模拟执行前必须补齐的已知缺口。
 
@@ -52,10 +54,10 @@ Top N、权重、调仓、回测、订单、成交、账户和风险控制。20�
 
 - [项目范围](docs/project_scope.md)
 - [文档索引](docs/INDEX.md)
-- [当前阶段审核入口](docs/reviews/M2E-rolling-volatility-review.md)
-- [因子定义与注册契约V2](docs/factor_definition_contract_v2.md)
-- [研究到组合的阶段转换比较](docs/comparisons/15-research-to-portfolio-transition.md)
-- [ADR-015：结束M2并进入组合与回测](docs/adr/ADR-015-close-factor-stage-enter-portfolio.md)
+- [当前阶段审核入口](docs/reviews/M3A-target-portfolio-review.md)
+- [多因子评分与目标组合契约V1](docs/target_portfolio_contract_v1.md)
+- [目标组合构建实现比较](docs/comparisons/16-target-portfolio-construction.md)
+- [ADR-016：无标签目标组合输入](docs/adr/ADR-016-label-free-target-portfolio.md)
 - [与 Qlib、RQAlpha 的定位比较](docs/comparisons/00-project-positioning.md)
 - [ADR-000：项目边界](docs/adr/ADR-000-project-boundary.md)
 

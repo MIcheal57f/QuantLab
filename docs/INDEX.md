@@ -2,7 +2,7 @@
 
 ## 当前审核入口
 
-- [M2E：20日波动率、窗口审计与M2收口审核](reviews/M2E-rolling-volatility-review.md)
+- [M3A：多因子评分与目标组合审核](reviews/M3A-target-portfolio-review.md)
 
 每完成一个阶段，先阅读对应的审核文档，再按审核文档给出的顺序查看证据、比较、契约和 ADR。
 
@@ -39,6 +39,7 @@
 - [因子预处理实现比较](comparisons/13-factor-preprocessing.md)
 - [因子扩展接口实现比较](comparisons/14-factor-extension.md)
 - [从因子研究转向组合与回测的实现比较](comparisons/15-research-to-portfolio-transition.md)
+- [目标组合构建实现比较](comparisons/16-target-portfolio-construction.md)
 - [ADR-001：数据模型与存储](adr/ADR-001-data-model.md)
 - [ADR-002：Point-in-time](adr/ADR-002-point-in-time.md)
 - [ADR-003：数据发布协议](adr/ADR-003-data-publication.md)
@@ -54,6 +55,7 @@
 - [ADR-013：价格因子使用显式定义接口与注册表](adr/ADR-013-factor-definition-registry.md)
 - [ADR-014：滚动波动率使用固定收益窗口与逐行审计](adr/ADR-014-rolling-volatility-window-audit.md)
 - [ADR-015：三个代表性因子后结束M2并进入组合与回测](adr/ADR-015-close-factor-stage-enter-portfolio.md)
+- [ADR-016：目标组合从无标签因子信号构建](adr/ADR-016-label-free-target-portfolio.md)
 
 ## 数据契约
 
@@ -69,6 +71,7 @@
 - [因子预处理契约V1](factor_preprocessing_contract_v1.md)
 - [因子定义与注册契约V1](factor_definition_contract_v1.md)
 - [因子定义与注册契约V2](factor_definition_contract_v2.md)
+- [多因子评分与目标组合契约V1](target_portfolio_contract_v1.md)
 
 数据契约是后续代码实现的依据。代码字段、主键、时间语义和校验规则必须与该文档保持一致；改变契约前必须先修改文档和对应 ADR。
 
@@ -89,3 +92,4 @@
 - [M2C：MAD缩尾与Z-score因子预处理审核](reviews/M2C-factor-preprocessing-review.md)
 - [M2D：可扩展价格因子接口与5日反转因子审核](reviews/M2D-factor-extension-review.md)
 - [M2E：20日波动率、窗口审计与M2收口审核](reviews/M2E-rolling-volatility-review.md)
+- [M3A：多因子评分与目标组合审核](reviews/M3A-target-portfolio-review.md)
