@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import date
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from ashare_quant.research.factor_analysis import (
 from ashare_quant.research.factor_dataset import (
     FactorDatasetBuilder,
     FactorDatasetError,
+    FactorDatasetManifest,
     FactorDatasetRequest,
     load_bound_factor_dataset,
 )
@@ -43,7 +45,7 @@ def generic_request(**overrides: object) -> FactorDatasetRequest:
     return FactorDatasetRequest.model_validate(values)
 
 
-def test_generic_builder_publishes_reversal_with_same_time_contract(tmp_path: Path) -> None:
+def test_generic_builder_publishes_reversal_v3_with_same_time_contract(tmp_path: Path) -> None:
     builder = generic_builder(tmp_path)
 
     result = builder.build(generic_request())
@@ -54,17 +56,19 @@ def test_generic_builder_publishes_reversal_with_same_time_contract(tmp_path: Pa
         (factors["listing_id"] == first_listing) & (factors["factor_date"] == date(2024, 1, 8))
     ].iloc[0]
 
-    assert result.manifest.research_schema_version == "2"
+    assert result.manifest.research_schema_version == "3"
     assert result.manifest.factor_metadata.name == "reversal_2"
     assert result.manifest.factor_metadata.formula_version == "1"
     assert row["lag_date"] == date(2024, 1, 4)
+    assert row["window_start_date"] == date(2024, 1, 4)
+    assert row["window_end_date"] == date(2024, 1, 8)
     assert row["factor_value"] == pytest.approx(-(14.0 / 12.0 - 1.0))
     assert (observations["factor_name"] == "reversal_2").all()
     assert (observations["label_start_date"] > observations["factor_date"]).all()
     assert (observations["label_available_at"] > observations["factor_available_at"]).all()
 
 
-def test_generic_loader_accepts_legacy_momentum_and_v2_reversal(tmp_path: Path) -> None:
+def test_generic_loader_accepts_legacy_momentum_and_v3_reversal(tmp_path: Path) -> None:
     legacy_builder, _ = prepared_dataset_builder(tmp_path / "legacy")
     legacy = legacy_builder.build(dataset_request())
     reversal_builder = generic_builder(tmp_path / "generic")
@@ -80,9 +84,73 @@ def test_generic_loader_accepts_legacy_momentum_and_v2_reversal(tmp_path: Path) 
     )
 
     assert bound_legacy.manifest.research_schema_version == "1"
-    assert bound_generic.manifest.research_schema_version == "2"
+    assert bound_generic.manifest.research_schema_version == "3"
     assert set(bound_legacy.observations["factor_name"]) == {"momentum_2"}
     assert set(bound_generic.observations["factor_name"]) == {"reversal_2"}
+
+
+def test_generic_builder_publishes_window_audited_volatility_with_low_direction(
+    tmp_path: Path,
+) -> None:
+    builder = generic_builder(tmp_path)
+    request = generic_request(
+        dataset_id="volatility-fixture-m2e",
+        factor={"kind": FactorKind.VOLATILITY, "lookback_sessions": 3},
+    )
+
+    result = builder.build(request)
+    factors = pd.read_parquet(result.factor_values_path)
+    row = factors.loc[factors["factor_date"] == date(2024, 1, 8)].iloc[0]
+
+    assert result.manifest.factor_metadata.name == "volatility_3"
+    assert not result.manifest.factor_metadata.higher_is_better
+    assert result.manifest.factor_metadata.return_observation_count == 3
+    assert result.manifest.factor_metadata.standard_deviation_ddof == 1
+    assert row["window_start_date"] == date(2024, 1, 3)
+    assert row["window_end_date"] == date(2024, 1, 8)
+    assert row["window_observation_count"] == 3
+    assert row["factor_value"] == pytest.approx(
+        pd.Series([12.0 / 11.0 - 1.0, 13.0 / 12.0 - 1.0, 14.0 / 13.0 - 1.0]).std(ddof=1)
+    )
+
+    analysis_builder = FactorAnalysisBuilder(
+        dataset_root=builder.output_root,
+        output_root=tmp_path / "analysis",
+        clock=lambda: CREATED_AT,
+    )
+    with pytest.raises(FactorAnalysisError) as captured:
+        analysis_builder.build(
+            FactorAnalysisRequest(
+                analysis_id="wrong-volatility-direction-fixture",
+                parent_dataset_id=request.dataset_id,
+                quantiles=2,
+                minimum_cross_section_size=4,
+                minimum_evaluated_dates=2,
+                factor_higher_is_better=True,
+                code_commit=COMMIT,
+            )
+        )
+    assert captured.value.code == "FACTOR_DIRECTION_MISMATCH"
+
+
+def test_v2_manifest_canonical_identity_ignores_new_optional_factor_metadata(
+    tmp_path: Path,
+) -> None:
+    result = generic_builder(tmp_path).build(generic_request())
+    payload = result.manifest.model_dump(mode="json")
+    payload["research_schema_version"] = "2"
+    payload["factor_metadata"].pop("return_observation_count")
+    payload["factor_metadata"].pop("standard_deviation_ddof")
+    published_json = json.dumps(
+        payload,
+        ensure_ascii=True,
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+
+    restored = FactorDatasetManifest.model_validate_json(published_json)
+
+    assert restored.canonical_json() == published_json
 
 
 def test_generic_publication_is_idempotent_and_detects_tampering(tmp_path: Path) -> None:

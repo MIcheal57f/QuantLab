@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -14,10 +15,11 @@ from ashare_quant.research.factor_definitions import (
 )
 
 
-def test_registry_exposes_momentum_and_reversal() -> None:
+def test_registry_exposes_registered_price_factors() -> None:
     assert registered_factor_kinds() == (
         FactorKind.MOMENTUM,
         FactorKind.REVERSAL,
+        FactorKind.VOLATILITY,
     )
 
 
@@ -71,3 +73,55 @@ def test_factor_rejects_unsorted_input() -> None:
         factor.compute(panel)
 
     assert captured.value.code == "UNSORTED_FACTOR_INPUT"
+
+
+def test_volatility_uses_exactly_lookback_daily_returns_and_sample_stddev() -> None:
+    panel = pd.DataFrame(
+        {
+            "listing_id": ["A"] * 5,
+            "trading_date": [date(2024, 1, day) for day in range(2, 7)],
+            "adjusted_close": [100.0, 110.0, 99.0, 108.9, 119.79],
+        }
+    )
+    factor = create_factor(
+        FactorSpec(
+            kind=FactorKind.VOLATILITY,
+            lookback_sessions=3,
+        )
+    )
+
+    computed = factor.compute(panel)
+    expected_returns = np.array([0.10, -0.10, 0.10])
+
+    assert factor.metadata.name == "volatility_3"
+    assert not factor.metadata.higher_is_better
+    assert factor.metadata.return_observation_count == 3
+    assert factor.metadata.standard_deviation_ddof == 1
+    assert computed.reference_dates.iloc[3] == date(2024, 1, 2)
+    assert computed.window_start_dates.iloc[3] == date(2024, 1, 2)
+    assert computed.window_end_dates.iloc[3] == date(2024, 1, 5)
+    assert computed.window_observation_counts.iloc[3] == 3
+    assert computed.values.iloc[3] == pytest.approx(expected_returns.std(ddof=1))
+
+
+def test_volatility_does_not_fill_or_skip_missing_price_returns() -> None:
+    panel = pd.DataFrame(
+        {
+            "listing_id": ["A"] * 5,
+            "trading_date": [date(2024, 1, day) for day in range(2, 7)],
+            "adjusted_close": [100.0, 110.0, np.nan, 108.9, 119.79],
+        }
+    )
+    factor = create_factor(FactorSpec(kind=FactorKind.VOLATILITY, lookback_sessions=3))
+
+    computed = factor.compute(panel)
+
+    assert computed.window_observation_counts.iloc[4] == 1
+    assert pd.isna(computed.values.iloc[4])
+
+
+def test_volatility_rejects_window_too_short_for_sample_stddev() -> None:
+    with pytest.raises(FactorDefinitionError) as captured:
+        create_factor(FactorSpec(kind=FactorKind.VOLATILITY, lookback_sessions=1))
+
+    assert captured.value.code == "INVALID_FACTOR_LOOKBACK"

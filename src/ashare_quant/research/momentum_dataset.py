@@ -51,6 +51,34 @@ _FACTOR_COLUMNS = (
     "is_st",
     "eligible",
 )
+_FACTOR_WINDOW_AUDIT_COLUMNS = (
+    "window_start_date",
+    "window_end_date",
+    "window_observation_count",
+)
+_FACTOR_COLUMNS_V3 = (
+    "dataset_id",
+    "sample_id",
+    "factor_date",
+    "listing_id",
+    "symbol",
+    "universe_id",
+    "factor_name",
+    "lookback_sessions",
+    "price_mode",
+    "current_close",
+    "current_adj_factor",
+    "current_adjusted_close",
+    "lag_date",
+    "lag_adjusted_close",
+    *_FACTOR_WINDOW_AUDIT_COLUMNS,
+    "factor_value",
+    "factor_available_at",
+    "universe_member",
+    "is_suspended",
+    "is_st",
+    "eligible",
+)
 _LABEL_COLUMNS = (
     "dataset_id",
     "sample_id",
@@ -478,6 +506,7 @@ def _compute_factor_dataset(
     request: _DatasetRequestLike,
     bound: BoundResearchSample,
     factor: FactorDefinition,
+    include_window_audit: bool = False,
 ) -> _ComputedDataset:
     panel, common_dates = _build_price_panel(bound)
     panel = panel.sort_values(["listing_id", "trading_date"], kind="stable").reset_index(drop=True)
@@ -485,6 +514,9 @@ def _compute_factor_dataset(
     grouped = panel.groupby("listing_id", sort=False)
     panel["lag_date"] = factor_values.reference_dates
     panel["lag_adjusted_close"] = factor_values.reference_adjusted_close
+    panel["window_start_date"] = factor_values.window_start_dates
+    panel["window_end_date"] = factor_values.window_end_dates
+    panel["window_observation_count"] = factor_values.window_observation_counts
     panel["factor_value"] = factor_values.values
     panel["label_start_date"] = grouped["trading_date"].shift(-request.label_start_offset_sessions)
     panel["label_end_date"] = grouped["trading_date"].shift(-request.label_end_offset_sessions)
@@ -529,10 +561,15 @@ def _compute_factor_dataset(
         analysis=analysis,
         universe_id=bound.manifest.request.universe_id,
         factor=factor,
+        include_window_audit=include_window_audit,
     )
     labels = _label_frame(request=request, analysis=analysis)
     observations = _observation_frame(factors=factors, labels=labels)
-    _validate_factor_frame(factors, expected_rows=len(factors))
+    _validate_factor_frame(
+        factors,
+        expected_rows=len(factors),
+        include_window_audit=include_window_audit,
+    )
     _validate_label_frame(labels, expected_rows=len(labels))
     _validate_observation_frame(observations, expected_rows=len(observations))
 
@@ -708,6 +745,7 @@ def _factor_frame(
     analysis: pd.DataFrame,
     universe_id: str,
     factor: FactorDefinition,
+    include_window_audit: bool = False,
 ) -> pd.DataFrame:
     metadata = factor.metadata
     frame = pd.DataFrame(
@@ -726,6 +764,9 @@ def _factor_frame(
             "current_adjusted_close": analysis["adjusted_close"],
             "lag_date": analysis["lag_date"],
             "lag_adjusted_close": analysis["lag_adjusted_close"],
+            "window_start_date": analysis["window_start_date"],
+            "window_end_date": analysis["window_end_date"],
+            "window_observation_count": analysis["window_observation_count"],
             "factor_value": analysis["factor_value"],
             "factor_available_at": analysis["factor_available_at"],
             "universe_member": analysis["universe_member"],
@@ -735,7 +776,7 @@ def _factor_frame(
         }
     )
     return (
-        frame.loc[:, _FACTOR_COLUMNS]
+        frame.loc[:, _FACTOR_COLUMNS_V3 if include_window_audit else _FACTOR_COLUMNS]
         .sort_values(
             ["factor_date", "listing_id"],
             kind="stable",
@@ -875,10 +916,15 @@ def _parent_reference(bound: BoundResearchSample) -> ParentResearchSampleReferen
     )
 
 
-def _validate_factor_frame(frame: pd.DataFrame, *, expected_rows: int) -> None:
+def _validate_factor_frame(
+    frame: pd.DataFrame,
+    *,
+    expected_rows: int,
+    include_window_audit: bool = False,
+) -> None:
     _validate_columns_and_rows(
         frame=frame,
-        columns=_FACTOR_COLUMNS,
+        columns=_FACTOR_COLUMNS_V3 if include_window_audit else _FACTOR_COLUMNS,
         expected_rows=expected_rows,
         name="factor_values",
     )
@@ -890,6 +936,26 @@ def _validate_factor_frame(frame: pd.DataFrame, *, expected_rows: int) -> None:
     finite = frame["factor_value"].dropna().map(np.isfinite)
     if not finite.all():
         raise MomentumDatasetError("NON_FINITE_FACTOR", "Factor values must be finite.")
+    if include_window_audit:
+        if not frame["window_end_date"].eq(frame["factor_date"]).all():
+            raise MomentumDatasetError(
+                "INVALID_FACTOR_WINDOW_END",
+                "Factor window end must equal the factor date.",
+            )
+        if (frame["window_observation_count"] < 0).any():
+            raise MomentumDatasetError(
+                "INVALID_FACTOR_WINDOW_COUNT",
+                "Factor window observation counts cannot be negative.",
+            )
+        valid = frame["factor_value"].notna()
+        if (
+            frame.loc[valid, "window_start_date"].isna().any()
+            or frame.loc[valid, "window_observation_count"].eq(0).any()
+        ):
+            raise MomentumDatasetError(
+                "INCOMPLETE_VALID_FACTOR_WINDOW",
+                "Every valid factor value requires a non-empty audited window.",
+            )
     available = frame["factor_available_at"].dropna()
     factor_dates = pd.to_datetime(frame.loc[available.index, "factor_date"], utc=True)
     if (available.reset_index(drop=True) < factor_dates.reset_index(drop=True)).any():
@@ -975,11 +1041,16 @@ def _validate_round_trip(
     labels_path: Path,
     observations_path: Path,
     expected: _ComputedDataset,
+    include_window_audit: bool = False,
 ) -> None:
     factors = pd.read_parquet(factor_path, engine="pyarrow")
     labels = pd.read_parquet(labels_path, engine="pyarrow")
     observations = pd.read_parquet(observations_path, engine="pyarrow")
-    _validate_factor_frame(factors, expected_rows=len(expected.factors))
+    _validate_factor_frame(
+        factors,
+        expected_rows=len(expected.factors),
+        include_window_audit=include_window_audit,
+    )
     _validate_label_frame(labels, expected_rows=len(expected.labels))
     _validate_observation_frame(observations, expected_rows=len(expected.observations))
     for observed, source, name in (
@@ -1000,12 +1071,13 @@ def _file_manifest(
     path: Path,
     frame: pd.DataFrame,
     date_column: str,
+    schema_version: str = "1",
 ) -> FileManifest:
     return build_file_manifest(
         root=root,
         file_path=path,
         row_count=len(frame),
-        schema_version="1",
+        schema_version=schema_version,
         min_date=min(frame[date_column]),
         max_date=max(frame[date_column]),
     )

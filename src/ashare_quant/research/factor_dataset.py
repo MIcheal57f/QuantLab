@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Self
+from typing import Literal, Self
 
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, field_validator, model_validator
@@ -92,7 +92,7 @@ class FactorDatasetManifest(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    research_schema_version: str = "2"
+    research_schema_version: Literal["2", "3"] = "3"
     created_at: datetime
     request: FactorDatasetRequest
     request_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -120,8 +120,13 @@ class FactorDatasetManifest(BaseModel):
         return self
 
     def canonical_json(self) -> str:
+        payload = self.model_dump(mode="json")
+        payload["factor_metadata"] = self.factor_metadata.model_dump(
+            mode="json",
+            exclude_none=True,
+        )
         return json.dumps(
-            self.model_dump(mode="json"),
+            payload,
             ensure_ascii=True,
             separators=(",", ":"),
             sort_keys=True,
@@ -201,7 +206,12 @@ class FactorDatasetBuilder:
                 f"Dataset directory exists without a manifest: {dataset_dir}",
             )
 
-        computed = _compute_factor_dataset(request=request, bound=bound, factor=factor)
+        computed = _compute_factor_dataset(
+            request=request,
+            bound=bound,
+            factor=factor,
+            include_window_audit=True,
+        )
         metrics = FactorDatasetMetrics.model_validate(computed.metrics.model_dump(mode="python"))
         created_at = self.clock()
         _require_utc(created_at)
@@ -223,6 +233,7 @@ class FactorDatasetBuilder:
                 labels_path=labels_path,
                 observations_path=observations_path,
                 expected=computed,
+                include_window_audit=True,
             )
             report_path.write_text(
                 _report_json(
@@ -252,24 +263,27 @@ class FactorDatasetBuilder:
                 path=factor_path,
                 frame=computed.factors,
                 date_column="factor_date",
+                schema_version="3",
             ),
             labels_file=_file_manifest(
                 root=self.output_root,
                 path=labels_path,
                 frame=computed.labels,
                 date_column="factor_date",
+                schema_version="3",
             ),
             observations_file=_file_manifest(
                 root=self.output_root,
                 path=observations_path,
                 frame=computed.observations,
                 date_column="factor_date",
+                schema_version="3",
             ),
             validation_report_file=build_file_manifest(
                 root=self.output_root,
                 file_path=report_path,
                 row_count=1,
-                schema_version="2",
+                schema_version="3",
             ),
             metrics=metrics,
         )
@@ -321,7 +335,7 @@ def load_bound_factor_dataset(
     dataset_root: Path,
     dataset_id: str,
 ) -> BoundFactorDataset:
-    """Load either legacy momentum schema V1 or generic factor schema V2."""
+    """Load legacy V1, generic V2, or window-audited generic V3 data."""
 
     if not re.fullmatch(_SAFE_ID, dataset_id):
         raise FactorDatasetError("INVALID_DATASET_ID", f"Unsafe dataset_id: {dataset_id}")
@@ -345,7 +359,7 @@ def load_bound_factor_dataset(
             observations_path=legacy.observations_path,
             observations=legacy.observations,
         )
-    if schema_version != "2":
+    if schema_version not in {"2", "3"}:
         raise FactorDatasetError(
             "UNSUPPORTED_RESEARCH_SCHEMA",
             f"Unsupported research_schema_version: {schema_version}",
@@ -373,7 +387,7 @@ def load_bound_factor_dataset(
 
 
 def bound_factor_metadata(bound: BoundFactorDataset) -> FactorMetadata | None:
-    """Return registered metadata for V2, or None for a legacy V1 dataset."""
+    """Return registered metadata for generic V2/V3, or None for legacy V1."""
 
     if isinstance(bound.manifest, FactorDatasetManifest):
         return bound.manifest.factor_metadata
@@ -429,6 +443,7 @@ def _verify_generic_manifest_files(
     _validate_factor_frame(
         factors,
         expected_rows=manifest.metrics.factor_rows,
+        include_window_audit=manifest.research_schema_version == "3",
     )
     _validate_label_frame(
         labels,
@@ -452,6 +467,22 @@ def _verify_generic_manifest_files(
             "FACTOR_METADATA_LOOKBACK_MISMATCH",
             "Published lookback does not match factor_metadata.",
         )
+    if manifest.research_schema_version == "3":
+        valid = factors["factor_value"].notna()
+        expected_count = manifest.factor_metadata.return_observation_count
+        if (
+            expected_count is not None
+            and not factors.loc[
+                valid,
+                "window_observation_count",
+            ]
+            .eq(expected_count)
+            .all()
+        ):
+            raise FactorDatasetError(
+                "FACTOR_WINDOW_COUNT_MISMATCH",
+                "Valid factor rows do not match the registered return observation count.",
+            )
 
 
 def _result(

@@ -38,6 +38,7 @@ from ashare_quant.research.factor_definitions import (
     FactorValues,
     MomentumFactor,
     ReversalFactor,
+    VolatilityFactor,
     create_factor,
     registered_factor_kinds,
 )
@@ -106,6 +107,7 @@ __all__ = [
     "ParentFactorDatasetReference",
     "ParentMomentumDatasetReference",
     "ReversalFactor",
+    "VolatilityFactor",
     "bound_factor_metadata",
     "build_parent_factor_reference",
     "build_parent_momentum_reference",
