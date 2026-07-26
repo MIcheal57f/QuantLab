@@ -161,6 +161,16 @@ class BoundFactorDataset:
     observations: pd.DataFrame
 
 
+@dataclass(frozen=True, slots=True)
+class BoundFactorSignals:
+    """Verified factor dataset identity and label-free eligible signals."""
+
+    manifest: MomentumDatasetManifest | FactorDatasetManifest
+    manifest_path: Path
+    signals_path: Path
+    signals: pd.DataFrame
+
+
 class FactorDatasetBuilder:
     """Compute a registered factor and publish an M2A-compatible dataset."""
 
@@ -392,6 +402,52 @@ def bound_factor_metadata(bound: BoundFactorDataset) -> FactorMetadata | None:
     if isinstance(bound.manifest, FactorDatasetManifest):
         return bound.manifest.factor_metadata
     return None
+
+
+def load_bound_factor_signals(
+    *,
+    dataset_root: Path,
+    dataset_id: str,
+) -> BoundFactorSignals:
+    """Verify one factor dataset and expose eligible signals without labels."""
+
+    bound = load_bound_factor_dataset(dataset_root=dataset_root, dataset_id=dataset_id)
+    resolved_root = dataset_root.resolve()
+    signals_path = resolved_root / bound.manifest.factor_values_file.relative_path
+    signals = pd.read_parquet(signals_path, engine="pyarrow")
+    include_window_audit = (
+        isinstance(bound.manifest, FactorDatasetManifest)
+        and bound.manifest.research_schema_version == "3"
+    )
+    _validate_factor_frame(
+        signals,
+        expected_rows=bound.manifest.metrics.factor_rows,
+        include_window_audit=include_window_audit,
+    )
+    signals = signals.loc[
+        signals["eligible"] & signals["factor_value"].notna(),
+        [
+            "dataset_id",
+            "sample_id",
+            "factor_date",
+            "listing_id",
+            "symbol",
+            "factor_name",
+            "factor_value",
+            "factor_available_at",
+        ],
+    ].reset_index(drop=True)
+    if signals.empty:
+        raise FactorDatasetError(
+            "EMPTY_ELIGIBLE_FACTOR_SIGNALS",
+            "Factor dataset contains no eligible label-free signals.",
+        )
+    return BoundFactorSignals(
+        manifest=bound.manifest,
+        manifest_path=bound.manifest_path,
+        signals_path=signals_path,
+        signals=signals,
+    )
 
 
 def _validate_request_against_sample(

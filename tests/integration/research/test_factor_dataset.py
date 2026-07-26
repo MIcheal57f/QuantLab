@@ -18,6 +18,7 @@ from ashare_quant.research.factor_dataset import (
     FactorDatasetManifest,
     FactorDatasetRequest,
     load_bound_factor_dataset,
+    load_bound_factor_signals,
 )
 from ashare_quant.research.factor_definitions import FactorKind
 from tests.integration.data.test_research_sample import COMMIT, CREATED_AT
@@ -87,6 +88,13 @@ def test_generic_loader_accepts_legacy_momentum_and_v3_reversal(tmp_path: Path) 
     assert bound_generic.manifest.research_schema_version == "3"
     assert set(bound_legacy.observations["factor_name"]) == {"momentum_2"}
     assert set(bound_generic.observations["factor_name"]) == {"reversal_2"}
+
+    signals = load_bound_factor_signals(
+        dataset_root=reversal_builder.output_root,
+        dataset_id=generic.manifest.request.dataset_id,
+    )
+    assert "label_value" not in signals.signals.columns
+    assert max(signals.signals["factor_date"]) == date(2024, 1, 12)
 
 
 def test_generic_builder_publishes_window_audited_volatility_with_low_direction(

@@ -19,6 +19,7 @@ from ashare_quant.research.factor_analysis import (
 )
 from ashare_quant.research.factor_dataset import (
     BoundFactorDataset,
+    BoundFactorSignals,
     FactorDatasetBuilder,
     FactorDatasetError,
     FactorDatasetManifest,
@@ -27,6 +28,7 @@ from ashare_quant.research.factor_dataset import (
     FactorDatasetResult,
     bound_factor_metadata,
     load_bound_factor_dataset,
+    load_bound_factor_signals,
     read_factor_dataset_manifest,
 )
 from ashare_quant.research.factor_definitions import (
@@ -67,6 +69,7 @@ from ashare_quant.research.momentum_dataset import (
 
 __all__ = [
     "BoundFactorDataset",
+    "BoundFactorSignals",
     "BoundMomentumDataset",
     "DailyEvaluationStatus",
     "DailyPreprocessingStatus",
@@ -114,6 +117,7 @@ __all__ = [
     "compute_factor_evaluation",
     "create_factor",
     "load_bound_factor_dataset",
+    "load_bound_factor_signals",
     "load_bound_momentum_dataset",
     "read_factor_analysis_manifest",
     "read_factor_dataset_manifest",
