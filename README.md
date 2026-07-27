@@ -9,7 +9,7 @@
 
 ## 当前状态
 
-`M5A - 一键端到端作品集验收已完成`
+`M5B - 作品集架构、血缘与产物导航已完成`
 
 当前已完成项目边界、数据契约、五张规范表Schema、不可变Manifest、
 CSV/Parquet批次发布，以及Tushare和BaoStock两个隔离的数据适配器。
@@ -97,11 +97,18 @@ M3组合与回测阶段至此完成。
 严格2日运营链。16项检查覆盖数据来源、父链、因子、组合、限价、成交、账户、T+1、风险缩量、持仓偏差、
 运营告警和最终权益，正式结果16项全部通过；相同命令第二次运行时全部子产物和Demo均幂等复用。
 
+当前又完成作品集表达层。统一导览用总架构图说明领域模块与历史回放、每日模拟的共享关系，用数据血缘图说明
+BaoStock、point-in-time样本、因子、组合、订单、风险、成交、完整账户、运营包和端到端验收之间的父链，
+并按审核问题导航到正式Manifest、摘要和明细产物。导航明确展示现金与持仓流水、T+1待结算和持仓对账，
+不把系统简化为余额或收益计算。
+
 ## 关键文档
 
 - [项目范围](docs/project_scope.md)
 - [文档索引](docs/INDEX.md)
-- [当前阶段审核入口](docs/reviews/M5A-end-to-end-acceptance-review.md)
+- [作品集导览：总架构、数据血缘与关键产物](docs/portfolio_guide.md)
+- [当前阶段审核入口](docs/reviews/M5B-portfolio-presentation-review.md)
+- [一键端到端验收审核](docs/reviews/M5A-end-to-end-acceptance-review.md)
 - [端到端作品集验收演示契约V1](docs/end_to_end_demo_contract_v1.md)
 - [模拟交易日终运营包契约V1](docs/paper_operations_contract_v1.md)
 - [盘前订单风险审批契约V1](docs/pretrade_risk_contract_v1.md)

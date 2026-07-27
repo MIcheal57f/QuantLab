@@ -2,9 +2,17 @@
 
 ## 当前审核入口
 
-- [M5A：一键端到端作品集验收审核](reviews/M5A-end-to-end-acceptance-review.md)
+- [M5B：作品集架构、血缘与产物导航审核](reviews/M5B-portfolio-presentation-review.md)
 
 每完成一个阶段，先阅读对应的审核文档，再按审核文档给出的顺序查看证据、比较、契约和 ADR。
+
+## 作品集导览
+
+- [总架构图、数据血缘图与关键产物导航](portfolio_guide.md)
+- [M5B：作品集架构、血缘与产物导航审核](reviews/M5B-portfolio-presentation-review.md)
+- [M5A：一键端到端作品集验收审核](reviews/M5A-end-to-end-acceptance-review.md)
+
+首次阅读建议从作品集导览开始；需要字段级语义时，再进入下方契约、ADR和阶段审核。
 
 ## 项目范围
 
@@ -128,3 +136,4 @@
 - [M4B：强制盘前订单风险闸门审核](reviews/M4B-pretrade-risk-review.md)
 - [M4C：模拟交易日终运营与复盘收口审核](reviews/M4C-paper-operations-review.md)
 - [M5A：一键端到端作品集验收审核](reviews/M5A-end-to-end-acceptance-review.md)
+- [M5B：作品集架构、血缘与产物导航审核](reviews/M5B-portfolio-presentation-review.md)
