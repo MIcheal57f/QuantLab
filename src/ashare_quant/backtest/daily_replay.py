@@ -8,7 +8,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Self
@@ -45,6 +45,7 @@ from ashare_quant.portfolio.target_portfolio import (
     BoundTargetPortfolio,
     load_bound_target_portfolio,
 )
+from ashare_quant.valuation import ValuationError, value_account_at_close
 
 _SAFE_ID = r"^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$"
 _DAILY_VALUE_COLUMNS = (
@@ -643,7 +644,6 @@ def _compute_backtest(
     bars = sample.market_version.frames["bars_daily"].sort_values(
         ["trading_date", "listing_id"], kind="stable"
     )
-    symbol_map = sample.selected_instruments.set_index("listing_id")["symbol"].to_dict()
     last_close: dict[str, Decimal] = {}
     for row in bars.loc[bars["trading_date"] < request.analysis_start].itertuples(index=False):
         last_close[str(row.listing_id)] = Decimal(str(row.close))
@@ -670,43 +670,34 @@ def _compute_backtest(
                 value = Decimal(str(row.close))
                 last_close[str(row.listing_id)] = value
                 current_close[str(row.listing_id)] = value
-        account_view = account_snapshot_for_date(latest, as_of_date=trading_date)
-        full_map = {position.listing_id: position for position in latest.positions}
-        market_value = 0
-        unrealized = 0
-        for position in account_view.positions:
-            listing_id = position.listing_id
-            if listing_id not in last_close:
-                raise BacktestError(
-                    "MISSING_VALUATION_PRICE",
-                    f"No close is available to value {listing_id} on {trading_date}.",
-                )
-            price = last_close[listing_id]
-            value_fen = _price_fen(price) * position.quantity
-            cost_basis = full_map[listing_id].cost_basis_fen
-            market_value += value_fen
-            unrealized += value_fen - cost_basis
+        try:
+            valuation = value_account_at_close(
+                snapshot=latest,
+                valuation_date=trading_date,
+                initial_cash_fen=request.initial_cash_fen,
+                current_closes=current_close,
+                fallback_closes=last_close,
+            )
+        except ValuationError as exc:
+            raise BacktestError(exc.code, str(exc).split(": ", 1)[-1]) from exc
+        for position in valuation.positions:
             position_rows.append(
                 {
                     "backtest_id": request.backtest_id,
                     "trading_date": trading_date,
-                    "listing_id": listing_id,
-                    "symbol": symbol_map[listing_id],
+                    "listing_id": position.listing_id,
+                    "symbol": position.symbol,
                     "quantity": position.quantity,
                     "sellable_quantity": position.sellable_quantity,
-                    "locked_quantity": position.quantity - position.sellable_quantity,
-                    "cost_basis_fen": cost_basis,
-                    "mark_price": float(price),
-                    "mark_price_source": (
-                        "CLOSE" if listing_id in current_close else "LAST_CLOSE_CARRY_FORWARD"
-                    ),
-                    "market_value_fen": value_fen,
-                    "unrealized_pnl_fen": value_fen - cost_basis,
+                    "locked_quantity": position.locked_quantity,
+                    "cost_basis_fen": position.cost_basis_fen,
+                    "mark_price": float(position.mark_price),
+                    "mark_price_source": position.mark_price_source.value,
+                    "market_value_fen": position.market_value_fen,
+                    "unrealized_pnl_fen": position.unrealized_pnl_fen,
                 }
             )
-        equity = account_view.cash_fen + market_value
-        if equity <= 0:
-            raise BacktestError("NON_POSITIVE_BACKTEST_EQUITY", "Daily equity must be positive.")
+        equity = valuation.total_equity_fen
         daily_return = 0.0 if previous_equity is None else equity / previous_equity - 1.0
         cumulative_return = equity / request.initial_cash_fen - 1.0
         running_peak = max(running_peak, equity)
@@ -724,29 +715,21 @@ def _compute_backtest(
             gross_sell = 0
             trading_cost = 0
             turnover = 0.0
-        total_pnl = equity - request.initial_cash_fen
-        if total_pnl != latest.cumulative_realized_pnl_fen + unrealized:
-            raise BacktestError(
-                "BACKTEST_PNL_NOT_CONSERVED",
-                f"Realized and unrealized PnL do not reconcile on {trading_date}.",
-            )
         value_rows.append(
             {
                 "backtest_id": request.backtest_id,
                 "trading_date": trading_date,
-                "cash_fen": account_view.cash_fen,
-                "market_value_fen": market_value,
+                "cash_fen": valuation.cash_fen,
+                "market_value_fen": valuation.market_value_fen,
                 "total_equity_fen": equity,
-                "position_count": len(account_view.positions),
-                "total_quantity": sum(p.quantity for p in account_view.positions),
-                "sellable_quantity": sum(p.sellable_quantity for p in account_view.positions),
-                "locked_quantity": sum(
-                    p.quantity - p.sellable_quantity for p in account_view.positions
-                ),
-                "cost_basis_fen": sum(p.cost_basis_fen for p in latest.positions),
-                "realized_pnl_fen": latest.cumulative_realized_pnl_fen,
-                "unrealized_pnl_fen": unrealized,
-                "total_pnl_fen": total_pnl,
+                "position_count": valuation.position_count,
+                "total_quantity": valuation.total_quantity,
+                "sellable_quantity": valuation.sellable_quantity,
+                "locked_quantity": valuation.locked_quantity,
+                "cost_basis_fen": valuation.cost_basis_fen,
+                "realized_pnl_fen": valuation.realized_pnl_fen,
+                "unrealized_pnl_fen": valuation.unrealized_pnl_fen,
+                "total_pnl_fen": valuation.total_pnl_fen,
                 "daily_return": daily_return,
                 "cumulative_return": cumulative_return,
                 "drawdown": drawdown,
@@ -1005,13 +988,6 @@ def _verify_cycle_references(root: Path, cycles: tuple[ReplayCycleReference, ...
                 raise BacktestError(
                     "REPLAY_CYCLE_CHANGED", f"Replay cycle manifest changed: {path}"
                 )
-
-
-def _price_fen(price: Decimal) -> int:
-    result = int((price * Decimal(100)).to_integral_value(rounding=ROUND_HALF_UP))
-    if result <= 0:
-        raise BacktestError("NON_POSITIVE_MARK_PRICE", "Mark prices must be positive.")
-    return result
 
 
 def _metrics_json(metrics: BacktestMetrics) -> str:
