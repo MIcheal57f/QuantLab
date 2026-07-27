@@ -116,6 +116,60 @@ def test_minimum_cash_reserve_scales_later_buy() -> None:
     assert computed.metrics.projected_cash_fen >= computed.metrics.minimum_cash_fen
 
 
+def test_single_position_weight_scales_target_to_round_lot() -> None:
+    computed = _evaluate_pretrade_risk(
+        request=_request(maximum_single_position_weight=0.25),
+        order_plan=_order_plan([_order(quantity=500)]),
+    )
+    decision = computed.risk_decisions.iloc[0]
+
+    assert decision["action"] == RiskAction.SCALE.value
+    assert decision["reason"] == "MAXIMUM_SINGLE_POSITION_WEIGHT"
+    assert decision["approved_quantity"] == 200
+
+
+def test_position_count_rejects_new_listing() -> None:
+    existing = PositionSnapshot(listing_id="BBB", quantity=100, sellable_quantity=100)
+    computed = _evaluate_pretrade_risk(
+        request=_request(maximum_position_count=1),
+        order_plan=_order_plan([_order(listing_id="AAA")], positions=(existing,)),
+    )
+    decision = computed.risk_decisions.iloc[0]
+
+    assert decision["action"] == RiskAction.REJECT.value
+    assert decision["reason"] == "MAXIMUM_POSITION_COUNT"
+    assert decision["approved_quantity"] == 0
+
+
+def test_sell_proceeds_are_available_to_later_buy() -> None:
+    existing = PositionSnapshot(listing_id="AAA", quantity=1_000, sellable_quantity=1_000)
+    computed = _evaluate_pretrade_risk(
+        request=_request(),
+        order_plan=_order_plan(
+            [
+                _order(
+                    sequence=1,
+                    listing_id="AAA",
+                    side="SELL",
+                    current=1_000,
+                    target=500,
+                    quantity=500,
+                ),
+                _order(sequence=2, listing_id="BBB", quantity=500),
+            ],
+            cash_fen=100_000,
+            positions=(existing,),
+            equity_fen=1_100_000,
+        ),
+    )
+
+    assert computed.risk_decisions["action"].tolist() == [
+        RiskAction.PASS.value,
+        RiskAction.PASS.value,
+    ]
+    assert computed.metrics.projected_cash_fen > 0
+
+
 def _request(**policy_overrides: object) -> PreTradeRiskRequest:
     policy: dict[str, object] = {
         "maximum_single_order_notional_fen": 2_000_000,
