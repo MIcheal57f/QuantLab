@@ -9,7 +9,7 @@
 
 ## 当前状态
 
-`M4A - 可恢复每日模拟交易运行已完成`
+`M4B - 强制盘前订单风险闸门已完成`
 
 当前已完成项目边界、数据契约、五张规范表Schema、不可变Manifest、
 CSV/Parquet批次发布，以及Tushare和BaoStock两个隔离的数据适配器。
@@ -81,13 +81,22 @@ M3组合与回测阶段至此完成。
 风险检查全部通过，权益与M3E同日期结果完全一致。固定测试证明Broker后中断可在第二次尝试恢复，
 也证明风险突破会阻止下一信号订单、账户对账不一致会禁止发布。
 
+当前又在订单计划与Broker之间加入不可绕过的盘前风险审批。正常策略5笔订单全部`PASS`，Broker从批准
+批次成交62,600股，结果与M3/M4A一致；严格单笔10万元上限使5笔订单全部按100股缩量，Broker只能成交
+批准的32,800股。严格账户与Broker数量完全一致，同时相对原目标保留5条`EXECUTION_DEVIATION`并在日报
+标记`ATTENTION`。正式正常链又覆盖到2024-05-23，保留无成交日、T+1解锁、连续估值、事后风险、持仓对账
+和恢复日志；6个正式日运行重跑全部幂等复用。M4B没有改写原订单意图，也没有把风险拒绝静默删除。
+
 ## 关键文档
 
 - [项目范围](docs/project_scope.md)
 - [文档索引](docs/INDEX.md)
-- [当前阶段审核入口](docs/reviews/M4A-daily-paper-run-review.md)
+- [当前阶段审核入口](docs/reviews/M4B-pretrade-risk-review.md)
+- [盘前订单风险审批契约V1](docs/pretrade_risk_contract_v1.md)
 - [每日模拟交易运行契约V1](docs/daily_paper_trading_contract_v1.md)
+- [盘前风险闸门实现比较](docs/comparisons/22-pretrade-risk-gate.md)
 - [每日模拟编排实现比较](docs/comparisons/21-daily-paper-run-orchestration.md)
+- [ADR-023：Broker只消费盘前风险批准批次](docs/adr/ADR-023-enforced-pretrade-risk-gate.md)
 - [ADR-022：每日模拟每次只推进一个交易日](docs/adr/ADR-022-one-session-recoverable-paper-run.md)
 - [与 Qlib、RQAlpha 的定位比较](docs/comparisons/00-project-positioning.md)
 - [ADR-000：项目边界](docs/adr/ADR-000-project-boundary.md)
