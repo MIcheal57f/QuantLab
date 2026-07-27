@@ -1,0 +1,61 @@
+{
+  "market_data_root": "../runtime/m1j-final",
+  "request": {
+    "analysis_end": "2024-06-21",
+    "analysis_start": "2024-05-20",
+    "cash_reserve_weight": 0.05,
+    "demo_id": "ashare-e2e-m5a",
+    "expected_factor_rows": 480,
+    "expected_normal_approved_quantity": 62600,
+    "expected_normal_final_equity_fen": 100208496,
+    "expected_price_limit_rows": 1500,
+    "expected_selected_instruments": 20,
+    "expected_strict_approved_quantity": 32800,
+    "expected_target_position_rows": 25,
+    "factors": [
+      {
+        "dataset_id": "m5a-momentum20",
+        "factor": {
+          "kind": "momentum",
+          "lookback_sessions": 20
+        },
+        "higher_is_better": true,
+        "weight": 1.0
+      },
+      {
+        "dataset_id": "m5a-reversal5",
+        "factor": {
+          "kind": "reversal",
+          "lookback_sessions": 5
+        },
+        "higher_is_better": true,
+        "weight": 1.0
+      },
+      {
+        "dataset_id": "m5a-volatility20",
+        "factor": {
+          "kind": "volatility",
+          "lookback_sessions": 20
+        },
+        "higher_is_better": false,
+        "weight": 1.0
+      }
+    ],
+    "initial_cash_fen": 100000000,
+    "minimum_aligned_instruments": 15,
+    "price_limit_id": "m5a-price-limits",
+    "rebalance_interval_sessions": 5,
+    "sample_id": "csi300-dev-20240520-m1j",
+    "strict_maximum_single_order_notional_fen": 10000000,
+    "target_portfolio_id": "m5a-three-factor-top5",
+    "top_n": 5,
+    "trading_dates": [
+      "2024-05-20",
+      "2024-05-21",
+      "2024-05-22",
+      "2024-05-23"
+    ]
+  },
+  "sample_root": "../runtime/m1j-final",
+  "universe_data_root": "../runtime/m1i-final"
+}
