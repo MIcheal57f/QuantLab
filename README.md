@@ -9,7 +9,7 @@
 
 ## 当前状态
 
-`M3D - 完整账户账本与T+1结算已完成`
+`M3E - 日频历史回放与绩效评估已完成，M3已收口`
 
 当前已完成项目边界、数据契约、五张规范表Schema、不可变Manifest、
 CSV/Parquet批次发布，以及Tushare和BaoStock两个隔离的数据适配器。
@@ -66,16 +66,23 @@ M2研究基础设施阶段至此结束，不再优先增加更多技术因子。
 当前又把这5笔成交应用到完整账户账本。日终现金56,252.96元，持有5只股票共62,600股，
 持仓成本基础943,747.04元；成本与现金合计严格回到初始100万元。所有买入在2024-05-21
 锁定且不可卖，5条待结算记录指定2024-05-22解锁。现金流水、持仓流水、成本分摊、已实现
-盈亏、重复成交防护和账户快照均已实现；当前仍未进行收盘市值估值或计算策略收益。
+盈亏、重复成交防护和账户快照均已实现。
+
+当前又完成2024-05-20至2024-06-21的24交易日日频历史回放。5次目标调仓逐次经过订单、
+Broker和账户父链，共成交37笔；每日权益使用现金加收盘持仓市值，不使用成本基础冒充净值。
+真实区间收益率为-3.916254%，最大回撤5.215145%，Sharpe为-3.588091，累计双边换手率
+5.485672，总交易成本2,779.54元。期末已实现亏损18,238.71元、未实现亏损20,923.83元，
+与总亏损39,162.54元严格一致。该结果证明回放与归因链路能够诚实保留负结果，不证明策略有效。
+M3组合与回测阶段至此完成，下一阶段进入M4每日模拟、风险检查、持仓对账和日报。
 
 ## 关键文档
 
 - [项目范围](docs/project_scope.md)
 - [文档索引](docs/INDEX.md)
-- [当前阶段审核入口](docs/reviews/M3D-account-ledger-review.md)
-- [账户账本与T+1结算契约V1](docs/account_ledger_contract_v1.md)
-- [账户账本边界实现比较](docs/comparisons/19-account-ledger-boundary.md)
-- [ADR-020：完整账户账本与T+1解锁](docs/adr/ADR-020-account-ledger-conservation-and-t1.md)
+- [当前阶段审核入口](docs/reviews/M3E-daily-replay-review.md)
+- [日频历史回放与绩效契约V1](docs/backtest_replay_contract_v1.md)
+- [历史回放边界实现比较](docs/comparisons/20-daily-replay-boundary.md)
+- [ADR-021：日频回放复用执行父链](docs/adr/ADR-021-reuse-execution-chain-for-daily-replay.md)
 - [与 Qlib、RQAlpha 的定位比较](docs/comparisons/00-project-positioning.md)
 - [ADR-000：项目边界](docs/adr/ADR-000-project-boundary.md)
 
