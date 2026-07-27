@@ -9,7 +9,7 @@
 
 ## 当前状态
 
-`M3C - 执行限价与Broker模拟成交已完成`
+`M3D - 完整账户账本与T+1结算已完成`
 
 当前已完成项目边界、数据契约、五张规范表Schema、不可变Manifest、
 CSV/Parquet批次发布，以及Tushare和BaoStock两个隔离的数据适配器。
@@ -61,19 +61,21 @@ M2研究基础设施阶段至此结束，不再优先增加更多技术因子。
 
 首批5笔订单已由Broker按2024-05-21开盘价和5bp不利滑点模拟执行，5笔全部成交，买入金额
 943,464.00元，佣金283.04元，费用后暂算现金56,252.96元。停牌、涨停买入、跌停卖出、
-限价缺失和费用后现金不足均有结构化拒绝测试。Broker只发布成交结果；现金与持仓尚未由
-账户账本正式更新。
+限价缺失和费用后现金不足均有结构化拒绝测试。Broker只发布成交结果，不直接修改账户。
+
+当前又把这5笔成交应用到完整账户账本。日终现金56,252.96元，持有5只股票共62,600股，
+持仓成本基础943,747.04元；成本与现金合计严格回到初始100万元。所有买入在2024-05-21
+锁定且不可卖，5条待结算记录指定2024-05-22解锁。现金流水、持仓流水、成本分摊、已实现
+盈亏、重复成交防护和账户快照均已实现；当前仍未进行收盘市值估值或计算策略收益。
 
 ## 关键文档
 
 - [项目范围](docs/project_scope.md)
 - [文档索引](docs/INDEX.md)
-- [当前阶段审核入口](docs/reviews/M3C-broker-simulation-review.md)
-- [执行限价覆盖表契约V1](docs/execution_price_limit_contract_v1.md)
-- [Broker模拟执行契约V1](docs/broker_simulation_contract_v1.md)
-- [执行限价与Broker边界实现比较](docs/comparisons/18-execution-limit-and-broker-boundary.md)
-- [ADR-018：有界执行限价推导](docs/adr/ADR-018-bounded-price-limit-derivation.md)
-- [ADR-019：Broker结果与账户账本分离](docs/adr/ADR-019-broker-outcomes-before-account-ledger.md)
+- [当前阶段审核入口](docs/reviews/M3D-account-ledger-review.md)
+- [账户账本与T+1结算契约V1](docs/account_ledger_contract_v1.md)
+- [账户账本边界实现比较](docs/comparisons/19-account-ledger-boundary.md)
+- [ADR-020：完整账户账本与T+1解锁](docs/adr/ADR-020-account-ledger-conservation-and-t1.md)
 - [与 Qlib、RQAlpha 的定位比较](docs/comparisons/00-project-positioning.md)
 - [ADR-000：项目边界](docs/adr/ADR-000-project-boundary.md)
 
