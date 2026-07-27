@@ -9,7 +9,7 @@
 
 ## 当前状态
 
-`M4C - 模拟交易日终运营与复盘收口已完成`
+`M5A - 一键端到端作品集验收已完成`
 
 当前已完成项目边界、数据契约、五张规范表Schema、不可变Manifest、
 CSV/Parquet批次发布，以及Tushare和BaoStock两个隔离的数据适配器。
@@ -92,19 +92,27 @@ M3组合与回测阶段至此完成。
 执行日成交32,800股并发布5条目标偏差告警。每个运营日同时保存完整日报、盘前与成交摘要、分级告警、
 下一动作和CSV持仓对账。正常与严格共6个运营日完全重跑时，日运行和运营包两层都幂等复用。
 
+当前又完成一键端到端验收。固定配置从真实BaoStock研究样本开始，在空输出目录重新计算`momentum_20`、
+`reversal_5`和`volatility_20`各480行，重新生成25行Top 5目标持仓、1,500行执行限价，以及正常4日和
+严格2日运营链。16项检查覆盖数据来源、父链、因子、组合、限价、成交、账户、T+1、风险缩量、持仓偏差、
+运营告警和最终权益，正式结果16项全部通过；相同命令第二次运行时全部子产物和Demo均幂等复用。
+
 ## 关键文档
 
 - [项目范围](docs/project_scope.md)
 - [文档索引](docs/INDEX.md)
-- [当前阶段审核入口](docs/reviews/M4C-paper-operations-review.md)
+- [当前阶段审核入口](docs/reviews/M5A-end-to-end-acceptance-review.md)
+- [端到端作品集验收演示契约V1](docs/end_to_end_demo_contract_v1.md)
 - [模拟交易日终运营包契约V1](docs/paper_operations_contract_v1.md)
 - [盘前订单风险审批契约V1](docs/pretrade_risk_contract_v1.md)
 - [每日模拟交易运行契约V1](docs/daily_paper_trading_contract_v1.md)
 - [盘前风险闸门实现比较](docs/comparisons/22-pretrade-risk-gate.md)
 - [日终运营控制包实现比较](docs/comparisons/23-paper-operations-control-bundle.md)
+- [端到端演示边界实现比较](docs/comparisons/24-end-to-end-demo-boundary.md)
 - [每日模拟编排实现比较](docs/comparisons/21-daily-paper-run-orchestration.md)
 - [ADR-023：Broker只消费盘前风险批准批次](docs/adr/ADR-023-enforced-pretrade-risk-gate.md)
 - [ADR-024：日终运营从父日解析状态并发布控制包](docs/adr/ADR-024-parent-resolved-paper-operations.md)
+- [ADR-025：作品集演示从真实验证样本重建下游产物](docs/adr/ADR-025-rebuild-demo-from-verified-sample.md)
 - [ADR-022：每日模拟每次只推进一个交易日](docs/adr/ADR-022-one-session-recoverable-paper-run.md)
 - [与 Qlib、RQAlpha 的定位比较](docs/comparisons/00-project-positioning.md)
 - [ADR-000：项目边界](docs/adr/ADR-000-project-boundary.md)
