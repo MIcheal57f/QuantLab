@@ -2,7 +2,7 @@
 
 ## 当前审核入口
 
-- [M3E：日频历史回放与绩效审核](reviews/M3E-daily-replay-review.md)
+- [M4A：可恢复每日模拟交易运行审核](reviews/M4A-daily-paper-run-review.md)
 
 每完成一个阶段，先阅读对应的审核文档，再按审核文档给出的顺序查看证据、比较、契约和 ADR。
 
@@ -45,6 +45,7 @@
 - [执行限价与Broker边界实现比较](comparisons/18-execution-limit-and-broker-boundary.md)
 - [账户账本边界实现比较](comparisons/19-account-ledger-boundary.md)
 - [日频历史回放边界实现比较](comparisons/20-daily-replay-boundary.md)
+- [每日模拟编排实现比较](comparisons/21-daily-paper-run-orchestration.md)
 - [ADR-001：数据模型与存储](adr/ADR-001-data-model.md)
 - [ADR-002：Point-in-time](adr/ADR-002-point-in-time.md)
 - [ADR-003：数据发布协议](adr/ADR-003-data-publication.md)
@@ -66,6 +67,7 @@
 - [ADR-019：Broker结果与账户账本分离](adr/ADR-019-broker-outcomes-before-account-ledger.md)
 - [ADR-020：完整账户账本与T+1解锁](adr/ADR-020-account-ledger-conservation-and-t1.md)
 - [ADR-021：日频回放复用订单、Broker和账户父链](adr/ADR-021-reuse-execution-chain-for-daily-replay.md)
+- [ADR-022：每日模拟每次只推进一个共同交易日](adr/ADR-022-one-session-recoverable-paper-run.md)
 
 ## 数据契约
 
@@ -87,6 +89,7 @@
 - [Broker模拟执行契约V1](broker_simulation_contract_v1.md)
 - [账户账本与T+1结算契约V1](account_ledger_contract_v1.md)
 - [日频历史回放与绩效契约V1](backtest_replay_contract_v1.md)
+- [每日模拟交易运行契约V1](daily_paper_trading_contract_v1.md)
 
 数据契约是后续代码实现的依据。代码字段、主键、时间语义和校验规则必须与该文档保持一致；改变契约前必须先修改文档和对应 ADR。
 
@@ -112,3 +115,4 @@
 - [M3C：执行限价与Broker模拟成交审核](reviews/M3C-broker-simulation-review.md)
 - [M3D：完整账户账本与T+1结算审核](reviews/M3D-account-ledger-review.md)
 - [M3E：日频历史回放与绩效审核](reviews/M3E-daily-replay-review.md)
+- [M4A：可恢复每日模拟交易运行审核](reviews/M4A-daily-paper-run-review.md)

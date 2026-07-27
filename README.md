@@ -9,7 +9,7 @@
 
 ## 当前状态
 
-`M3E - 日频历史回放与绩效评估已完成，M3已收口`
+`M4A - 可恢复每日模拟交易运行已完成`
 
 当前已完成项目边界、数据契约、五张规范表Schema、不可变Manifest、
 CSV/Parquet批次发布，以及Tushare和BaoStock两个隔离的数据适配器。
@@ -73,16 +73,22 @@ Broker和账户父链，共成交37笔；每日权益使用现金加收盘持仓
 真实区间收益率为-3.916254%，最大回撤5.215145%，Sharpe为-3.588091，累计双边换手率
 5.485672，总交易成本2,779.54元。期末已实现亏损18,238.71元、未实现亏损20,923.83元，
 与总亏损39,162.54元严格一致。该结果证明回放与归因链路能够诚实保留负结果，不证明策略有效。
-M3组合与回测阶段至此完成，下一阶段进入M4每日模拟、风险检查、持仓对账和日报。
+M3组合与回测阶段至此完成。
+
+当前又把同一链路拆成每天只推进一个共同交易日的可恢复模拟运行。2024-05-20收盘运行只生成
+5月21日订单；5月21日运行执行5笔成交、更新完整账户并完成5只股票的目标/预期/实际持仓对账；
+5月22日没有成交，仍沿用父账户、完成62,600股T+1解锁、收盘估值、风险检查和日报。三天18项
+风险检查全部通过，权益与M3E同日期结果完全一致。固定测试证明Broker后中断可在第二次尝试恢复，
+也证明风险突破会阻止下一信号订单、账户对账不一致会禁止发布。
 
 ## 关键文档
 
 - [项目范围](docs/project_scope.md)
 - [文档索引](docs/INDEX.md)
-- [当前阶段审核入口](docs/reviews/M3E-daily-replay-review.md)
-- [日频历史回放与绩效契约V1](docs/backtest_replay_contract_v1.md)
-- [历史回放边界实现比较](docs/comparisons/20-daily-replay-boundary.md)
-- [ADR-021：日频回放复用执行父链](docs/adr/ADR-021-reuse-execution-chain-for-daily-replay.md)
+- [当前阶段审核入口](docs/reviews/M4A-daily-paper-run-review.md)
+- [每日模拟交易运行契约V1](docs/daily_paper_trading_contract_v1.md)
+- [每日模拟编排实现比较](docs/comparisons/21-daily-paper-run-orchestration.md)
+- [ADR-022：每日模拟每次只推进一个交易日](docs/adr/ADR-022-one-session-recoverable-paper-run.md)
 - [与 Qlib、RQAlpha 的定位比较](docs/comparisons/00-project-positioning.md)
 - [ADR-000：项目边界](docs/adr/ADR-000-project-boundary.md)
 
