@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from ashare_quant.execution.account_ledger import AccountStateSnapshot, LedgerPosition
 from ashare_quant.execution.order_plan import AccountSnapshot
+from ashare_quant.execution.pretrade_risk import PreTradeRiskPolicy
 from ashare_quant.paper_trading.daily_run import (
     DailyPaperRunBuilder,
     DailyPaperRunRequest,
@@ -29,6 +30,21 @@ TRADING_DATE = date(2024, 1, 9)
 def test_parent_account_requires_parent_daily_run() -> None:
     with pytest.raises(ValidationError):
         _request(parent_account_ledger_id="prior-account-ledger")
+
+
+def test_risk_enabled_incoming_order_requires_risk_artifact() -> None:
+    with pytest.raises(ValidationError):
+        _request(
+            incoming_order_plan_id="prior-orders-m4b",
+            pretrade_risk_enabled=True,
+        )
+
+
+def test_disabled_risk_rejects_non_default_hidden_policy() -> None:
+    with pytest.raises(ValidationError):
+        _request(
+            pretrade_risk_policy=PreTradeRiskPolicy(maximum_single_order_notional_fen=1_000_000)
+        )
 
 
 def test_risk_checks_record_cash_concentration_and_drawdown_breaches() -> None:
@@ -94,7 +110,7 @@ def test_post_trade_risk_breach_blocks_next_signal_order(tmp_path: Path) -> None
         cash_fen=1_000_000,
     )
 
-    outgoing, status = builder._process_signal(
+    outgoing, outgoing_risk, status = builder._process_signal(
         request=request,
         sample=SimpleNamespace(),
         snapshot=snapshot,
@@ -102,20 +118,29 @@ def test_post_trade_risk_breach_blocks_next_signal_order(tmp_path: Path) -> None
     )
 
     assert outgoing is None
+    assert outgoing_risk is None
     assert status is SignalStatus.BLOCKED_BY_RISK
 
 
 @pytest.mark.parametrize(
-    ("outcome_status", "outcome_reason", "actual_quantity", "expected_status"),
+    (
+        "outcome_status",
+        "outcome_reason",
+        "order_quantity",
+        "actual_quantity",
+        "expected_status",
+    ),
     [
-        ("FILLED", None, 100, ReconciliationStatus.MATCHED),
-        ("REJECTED", "SUSPENDED", 0, ReconciliationStatus.EXECUTION_DEVIATION),
-        ("FILLED", None, 50, ReconciliationStatus.ACCOUNT_MISMATCH),
+        ("FILLED", None, 100, 100, ReconciliationStatus.MATCHED),
+        ("REJECTED", "SUSPENDED", 100, 0, ReconciliationStatus.EXECUTION_DEVIATION),
+        ("FILLED", None, 100, 50, ReconciliationStatus.ACCOUNT_MISMATCH),
+        ("FILLED", None, 50, 50, ReconciliationStatus.EXECUTION_DEVIATION),
     ],
 )
 def test_reconciliation_distinguishes_execution_deviation_from_account_mismatch(
     outcome_status: str,
     outcome_reason: str | None,
+    order_quantity: int,
     actual_quantity: int,
     expected_status: ReconciliationStatus,
 ) -> None:
@@ -141,7 +166,7 @@ def test_reconciliation_distinguishes_execution_deviation_from_account_mismatch(
                 "listing_id": ["AAA"],
                 "status": [outcome_status],
                 "reason": [outcome_reason],
-                "order_quantity": [100],
+                "order_quantity": [order_quantity],
                 "side": ["BUY"],
             }
         )
@@ -178,7 +203,8 @@ def test_reconciliation_distinguishes_execution_deviation_from_account_mismatch(
 
     assert reconciliation.iloc[0]["status"] == expected_status.value
     if expected_status is ReconciliationStatus.EXECUTION_DEVIATION:
-        assert reconciliation.iloc[0]["reason"] == "SUSPENDED"
+        expected_reason = outcome_reason or "TARGET_NOT_REACHED"
+        assert reconciliation.iloc[0]["reason"] == expected_reason
 
 
 def _request(**overrides: object) -> DailyPaperRunRequest:

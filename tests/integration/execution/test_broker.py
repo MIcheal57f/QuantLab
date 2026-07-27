@@ -10,6 +10,7 @@ import ashare_quant.execution.broker as broker_module
 from ashare_quant.execution import (
     BrokerSimulationError,
     BrokerSimulator,
+    PreTradeRiskPolicy,
     load_bound_broker_simulation,
 )
 from tests.integration.data.test_research_sample import CREATED_AT
@@ -114,6 +115,54 @@ def test_publication_is_idempotent_and_detects_tampering(
     bound = load_bound_broker_simulation(
         broker_root=tmp_path / "broker", broker_run_id=request().broker_run_id
     )
+    risk_manifest_path = tmp_path / "risk-manifest.json"
+    risk_manifest_path.write_text("risk", encoding="utf-8")
+    pretrade_risk = SimpleNamespace(
+        manifest=SimpleNamespace(
+            request=SimpleNamespace(
+                pretrade_risk_id="approved-orders-m4b",
+                policy=PreTradeRiskPolicy(),
+            ),
+            request_hash="2" * 64,
+            parent_order_plan=SimpleNamespace(manifest_content_hash="c" * 64),
+            broker_orders_file=SimpleNamespace(sha256="3" * 64),
+            content_hash=lambda: "4" * 64,
+        ),
+        manifest_path=risk_manifest_path,
+        broker_orders=order_plan.order_intents.assign(order_quantity=100),
+    )
+    monkeypatch.setattr(
+        broker_module,
+        "load_bound_pretrade_risk",
+        lambda **_: pretrade_risk,
+    )
+    risk_builder = BrokerSimulator(
+        order_root=tmp_path,
+        risk_root=tmp_path,
+        price_limit_root=tmp_path,
+        sample_root=tmp_path,
+        universe_data_root=tmp_path,
+        market_data_root=tmp_path,
+        output_root=tmp_path / "broker-risk",
+        clock=lambda: CREATED_AT,
+    )
+    risk_request = request(
+        broker_run_id="risk-approved-broker-m4b",
+        parent_pretrade_risk_id="approved-orders-m4b",
+    )
+
+    risk_result = risk_builder.simulate(risk_request)
+
+    assert risk_result.manifest.order_input_method == "PRETRADE_RISK_APPROVED_BATCH"
+    assert risk_result.manifest.parent_pretrade_risk is not None
+    assert risk_result.manifest.metrics.filled_quantity == 100
+    with pytest.raises(BrokerSimulationError) as cost_mismatch:
+        risk_builder.simulate(
+            risk_request.model_copy(
+                update={"broker_run_id": "risk-cost-mismatch-m4b", "commission_bps": 4}
+            )
+        )
+    assert cost_mismatch.value.code == "BROKER_RISK_COST_ASSUMPTION_MISMATCH"
     with first.execution_outcomes_path.open("ab") as handle:
         handle.write(b"tampered")
 

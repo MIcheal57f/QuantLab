@@ -39,7 +39,7 @@ def test_signal_day_publication_is_idempotent_and_detects_tampering(
     monkeypatch.setattr(
         builder,
         "_process_signal",
-        lambda **_: (outgoing, SignalStatus.ORDER_GENERATED),
+        lambda **_: (outgoing, None, SignalStatus.ORDER_GENERATED),
     )
     paper_request = _request(
         trading_date=SIGNAL_DATE,
@@ -148,6 +148,104 @@ def test_failure_after_broker_resumes_with_second_attempt(
     assert continued.manifest.metrics.total_equity_fen == 1_000_500
 
 
+def test_risk_enabled_signal_day_publishes_order_and_approval_references(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output_root = tmp_path / "output"
+    sample, limits = _parents(tmp_path, empty_bars=True)
+    outgoing = _outgoing(output_root, daily_run_id="paper-20240108-m4b")
+    outgoing_risk = _pretrade_risk(output_root)
+    monkeypatch.setattr(daily_module, "load_bound_research_sample", lambda **_: sample)
+    monkeypatch.setattr(daily_module, "load_bound_price_limits", lambda **_: limits)
+    builder = _builder(tmp_path, output_root)
+    monkeypatch.setattr(
+        builder,
+        "_process_signal",
+        lambda **_: (outgoing, outgoing_risk, SignalStatus.ORDER_GENERATED),
+    )
+    request = _request(
+        daily_run_id="paper-20240108-m4b",
+        trading_date=SIGNAL_DATE,
+        signal_target_portfolio_id="top1-weekly-m3a",
+        pretrade_risk_enabled=True,
+    )
+
+    result = builder.run(request)
+    bound = load_bound_daily_paper_run(
+        daily_run_root=output_root,
+        daily_run_id=request.daily_run_id,
+    )
+
+    assert result.manifest.outgoing_order_plan is not None
+    assert result.manifest.outgoing_pretrade_risk is not None
+    assert bound.report.outgoing_order_plan_id == "paper-20240108-m4b-orders"
+    assert bound.report.outgoing_pretrade_risk_id == "paper-20240108-m4b-pretrade-risk"
+    assert bound.report.next_execution_date == EXECUTION_DATE
+
+
+def test_parent_daily_run_requires_exact_outgoing_risk_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output_root = tmp_path / "output"
+    sample, _ = _parents(tmp_path, empty_bars=True)
+    parent = SimpleNamespace(
+        report=SimpleNamespace(trading_date=SIGNAL_DATE),
+        manifest=SimpleNamespace(
+            request=SimpleNamespace(
+                account_id="paper-account",
+                initial_cash_fen=1_000_000,
+                pretrade_risk_enabled=True,
+            ),
+            account_ledger=None,
+            outgoing_order_plan=SimpleNamespace(artifact_id="prior-orders-m4b"),
+            outgoing_pretrade_risk=SimpleNamespace(artifact_id="prior-risk-m4b"),
+        ),
+    )
+    monkeypatch.setattr(daily_module, "load_bound_daily_paper_run", lambda **_: parent)
+    request = _request(
+        daily_run_id="paper-20240109-m4b",
+        trading_date=EXECUTION_DATE,
+        parent_daily_run_id="paper-20240108-m4b",
+        incoming_order_plan_id="prior-orders-m4b",
+        incoming_pretrade_risk_id="wrong-risk-m4b",
+        pretrade_risk_enabled=True,
+    )
+
+    with pytest.raises(DailyPaperRunError) as captured:
+        _builder(tmp_path, output_root)._load_parent_run(request=request, sample=sample)
+
+    assert captured.value.code == "PARENT_DAILY_PRETRADE_RISK_MISMATCH"
+
+
+def test_risk_enabled_parent_cannot_be_downgraded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sample, _ = _parents(tmp_path, empty_bars=True)
+    parent = SimpleNamespace(
+        report=SimpleNamespace(trading_date=SIGNAL_DATE),
+        manifest=SimpleNamespace(
+            request=SimpleNamespace(
+                account_id="paper-account",
+                initial_cash_fen=1_000_000,
+                pretrade_risk_enabled=True,
+            )
+        ),
+    )
+    monkeypatch.setattr(daily_module, "load_bound_daily_paper_run", lambda **_: parent)
+
+    with pytest.raises(DailyPaperRunError) as captured:
+        _builder(tmp_path, tmp_path / "output")._load_parent_run(
+            request=_request(
+                daily_run_id="paper-20240109-m4a",
+                trading_date=EXECUTION_DATE,
+                parent_daily_run_id="paper-20240108-m4b",
+            ),
+            sample=sample,
+        )
+
+    assert captured.value.code == "PARENT_DAILY_PRETRADE_RISK_DOWNGRADE"
+
+
 def _request(**overrides: object) -> DailyPaperRunRequest:
     values: dict[str, object] = {
         "daily_run_id": "paper-20240108-m4a",
@@ -232,8 +330,8 @@ def _parents(tmp_path: Path, *, empty_bars: bool) -> tuple[SimpleNamespace, Simp
     return sample, limits
 
 
-def _outgoing(output_root: Path) -> SimpleNamespace:
-    order_id = "paper-20240108-m4a-orders"
+def _outgoing(output_root: Path, *, daily_run_id: str = "paper-20240108-m4a") -> SimpleNamespace:
+    order_id = f"{daily_run_id}-orders"
     path = output_root / "order_plans" / order_id / "manifest.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("outgoing", encoding="utf-8")
@@ -242,6 +340,20 @@ def _outgoing(output_root: Path) -> SimpleNamespace:
             request=SimpleNamespace(order_plan_id=order_id),
             metrics=SimpleNamespace(execution_date=EXECUTION_DATE),
             content_hash=lambda: "2" * 64,
+        ),
+        manifest_path=path,
+    )
+
+
+def _pretrade_risk(output_root: Path) -> SimpleNamespace:
+    risk_id = "paper-20240108-m4b-pretrade-risk"
+    path = output_root / "pretrade_risk" / risk_id / "manifest.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("pretrade-risk", encoding="utf-8")
+    return SimpleNamespace(
+        manifest=SimpleNamespace(
+            request=SimpleNamespace(pretrade_risk_id=risk_id),
+            content_hash=lambda: "6" * 64,
         ),
         manifest_path=path,
     )

@@ -46,6 +46,13 @@ from ashare_quant.execution.order_plan import (
     OrderPlanRequest,
     load_bound_order_plan,
 )
+from ashare_quant.execution.pretrade_risk import (
+    BoundPreTradeRisk,
+    PreTradeRiskBuilder,
+    PreTradeRiskPolicy,
+    PreTradeRiskRequest,
+    load_bound_pretrade_risk,
+)
 from ashare_quant.execution.price_limits import BoundPriceLimits, load_bound_price_limits
 from ashare_quant.valuation import DailyAccountValuation, value_account_at_close
 
@@ -151,21 +158,39 @@ class DailyPaperRunRequest(BaseModel):
     account_id: str = Field(pattern=_SAFE_ID)
     initial_cash_fen: PositiveInt
     incoming_order_plan_id: str | None = Field(default=None, pattern=_SAFE_ID)
+    incoming_pretrade_risk_id: str | None = Field(default=None, pattern=_SAFE_ID)
     signal_target_portfolio_id: str | None = Field(default=None, pattern=_SAFE_ID)
     parent_account_ledger_id: str | None = Field(default=None, pattern=_SAFE_ID)
     parent_daily_run_id: str | None = Field(default=None, pattern=_SAFE_ID)
     risk_policy: RiskPolicy = RiskPolicy()
+    pretrade_risk_enabled: bool = False
+    pretrade_risk_policy: PreTradeRiskPolicy = PreTradeRiskPolicy()
     code_commit: str = Field(pattern=r"^[0-9a-f]{7,64}$")
 
     @model_validator(mode="after")
     def validate_parent_state(self) -> Self:
         if self.parent_account_ledger_id is not None and self.parent_daily_run_id is None:
             raise ValueError("A parent account ledger requires a parent daily run.")
+        if not self.pretrade_risk_enabled and self.incoming_pretrade_risk_id is not None:
+            raise ValueError("Incoming pre-trade risk requires pretrade_risk_enabled.")
+        if not self.pretrade_risk_enabled and self.pretrade_risk_policy != PreTradeRiskPolicy():
+            raise ValueError("Disabled pre-trade risk cannot carry a non-default hidden policy.")
+        if (
+            self.pretrade_risk_enabled
+            and self.incoming_order_plan_id is not None
+            and self.incoming_pretrade_risk_id is None
+        ):
+            raise ValueError("Risk-enabled incoming orders require a pre-trade risk artifact.")
         return self
 
     def canonical_json(self) -> str:
+        payload = self.model_dump(mode="json")
+        if not self.pretrade_risk_enabled:
+            payload.pop("incoming_pretrade_risk_id")
+            payload.pop("pretrade_risk_enabled")
+            payload.pop("pretrade_risk_policy")
         return json.dumps(
-            self.model_dump(mode="json"),
+            payload,
             ensure_ascii=True,
             separators=(",", ":"),
             sort_keys=True,
@@ -225,8 +250,10 @@ class DailyPaperReport(BaseModel):
     account_ledger_id: str = Field(pattern=_SAFE_ID)
     account_updated: bool
     incoming_order_plan_id: str | None = Field(default=None, pattern=_SAFE_ID)
+    incoming_pretrade_risk_id: str | None = Field(default=None, pattern=_SAFE_ID)
     broker_run_id: str | None = Field(default=None, pattern=_SAFE_ID)
     outgoing_order_plan_id: str | None = Field(default=None, pattern=_SAFE_ID)
+    outgoing_pretrade_risk_id: str | None = Field(default=None, pattern=_SAFE_ID)
     next_execution_date: date | None = None
     signal_status: SignalStatus
     overall_status: RunOverallStatus
@@ -307,10 +334,12 @@ class DailyPaperRunManifest(BaseModel):
     parent_price_limits: ArtifactReference
     parent_daily_run: ArtifactReference | None = None
     incoming_order_plan: ArtifactReference | None = None
+    incoming_pretrade_risk: ArtifactReference | None = None
     broker_simulation: ArtifactReference | None = None
     account_ledger: ArtifactReference | None = None
     account_update_applied: bool
     outgoing_order_plan: ArtifactReference | None = None
+    outgoing_pretrade_risk: ArtifactReference | None = None
     valuation_method: str = "SHARED_DAILY_CLOSE_LAST_CLOSE_FOR_SUSPENSION"
     risk_method: str = "POST_TRADE_OBSERVATION_BLOCK_NEXT_SIGNAL_ON_BREACH"
     reconciliation_method: str = "TARGET_EXPECTED_ACTUAL_QUANTITY"
@@ -330,6 +359,7 @@ class DailyPaperRunManifest(BaseModel):
             (self.request.parent_price_limit_id, self.parent_price_limits),
             (self.request.parent_daily_run_id, self.parent_daily_run),
             (self.request.incoming_order_plan_id, self.incoming_order_plan),
+            (self.request.incoming_pretrade_risk_id, self.incoming_pretrade_risk),
         )
         for expected, reference in pairs:
             if (expected is None) != (reference is None):
@@ -350,11 +380,23 @@ class DailyPaperRunManifest(BaseModel):
             and self.account_ledger is not None
         ):
             raise ValueError("A bootstrap day cannot invent an account ledger.")
+        if self.request.pretrade_risk_enabled:
+            if (self.outgoing_order_plan is None) != (self.outgoing_pretrade_risk is None):
+                raise ValueError("Risk-enabled outgoing orders require a risk artifact.")
+        elif self.incoming_pretrade_risk is not None or self.outgoing_pretrade_risk is not None:
+            raise ValueError("Legacy daily runs cannot contain pre-trade risk references.")
         return self
 
     def canonical_json(self) -> str:
+        payload = self.model_dump(mode="json")
+        if not self.request.pretrade_risk_enabled:
+            payload["request"].pop("incoming_pretrade_risk_id")
+            payload["request"].pop("pretrade_risk_enabled")
+            payload["request"].pop("pretrade_risk_policy")
+            payload.pop("incoming_pretrade_risk")
+            payload.pop("outgoing_pretrade_risk")
         return json.dumps(
-            self.model_dump(mode="json"),
+            payload,
             ensure_ascii=True,
             separators=(",", ":"),
             sort_keys=True,
@@ -464,9 +506,14 @@ class DailyPaperRunBuilder:
             self._validate_base_parents(request=request, sample=sample, limits=limits)
             parent_run = self._load_parent_run(request=request, sample=sample)
             incoming = self._load_incoming_order(request=request, sample=sample, parent=parent_run)
+            incoming_risk = self._load_incoming_pretrade_risk(
+                request=request,
+                incoming=incoming,
+            )
             broker = self._process_execution(
                 request=request,
                 incoming=incoming,
+                incoming_risk=incoming_risk,
             )
             last_completed = DailyRunState.EXECUTION_PROCESSED
             self._complete_phase(request, journal_root, attempt, last_completed)
@@ -517,7 +564,7 @@ class DailyPaperRunBuilder:
             last_completed = DailyRunState.RECONCILED
             self._complete_phase(request, journal_root, attempt, last_completed)
             risk_breaches = int((risk_checks["status"] == RiskStatus.BREACH.value).sum())
-            outgoing, signal_status = self._process_signal(
+            outgoing, outgoing_risk, signal_status = self._process_signal(
                 request=request,
                 sample=sample,
                 snapshot=snapshot,
@@ -529,8 +576,10 @@ class DailyPaperRunBuilder:
                 request=request,
                 valuation=valuation,
                 incoming=incoming,
+                incoming_risk=incoming_risk,
                 broker=broker,
                 outgoing=outgoing,
+                outgoing_risk=outgoing_risk,
                 risk_checks=risk_checks,
                 reconciliation=reconciliation,
                 previous_equity_fen=previous_equity,
@@ -551,10 +600,12 @@ class DailyPaperRunBuilder:
                 limits=limits,
                 parent=parent_run,
                 incoming=incoming,
+                incoming_risk=incoming_risk,
                 broker=broker,
                 account=active_account,
                 account_updated=account is not None,
                 outgoing=outgoing,
+                outgoing_risk=outgoing_risk,
                 computed=computed,
             )
             self._set_state(
@@ -626,6 +677,11 @@ class DailyPaperRunBuilder:
             raise DailyPaperRunError(
                 "PARENT_DAILY_CAPITAL_MISMATCH", "Parent daily run uses another initial capital."
             )
+        if parent.manifest.request.pretrade_risk_enabled and not request.pretrade_risk_enabled:
+            raise DailyPaperRunError(
+                "PARENT_DAILY_PRETRADE_RISK_DOWNGRADE",
+                "A risk-enabled daily chain cannot bypass the pre-trade gate.",
+            )
         sessions = _common_sessions(sample)
         try:
             parent_index = sessions.index(parent.report.trading_date)
@@ -656,6 +712,16 @@ class DailyPaperRunBuilder:
             raise DailyPaperRunError(
                 "PARENT_DAILY_ORDER_MISMATCH",
                 "Incoming orders must be the parent daily run's outgoing orders.",
+            )
+        expected_risk = (
+            None
+            if parent.manifest.outgoing_pretrade_risk is None
+            else parent.manifest.outgoing_pretrade_risk.artifact_id
+        )
+        if request.incoming_pretrade_risk_id != expected_risk:
+            raise DailyPaperRunError(
+                "PARENT_DAILY_PRETRADE_RISK_MISMATCH",
+                "Incoming risk must be the parent daily run's outgoing risk approval.",
             )
         return parent
 
@@ -696,15 +762,64 @@ class DailyPaperRunBuilder:
             )
         return incoming
 
+    def _load_incoming_pretrade_risk(
+        self,
+        *,
+        request: DailyPaperRunRequest,
+        incoming: BoundOrderPlan | None,
+    ) -> BoundPreTradeRisk | None:
+        if request.incoming_pretrade_risk_id is None:
+            return None
+        if incoming is None:
+            raise DailyPaperRunError(
+                "INCOMING_PRETRADE_RISK_WITHOUT_ORDER",
+                "Incoming pre-trade risk requires an incoming order plan.",
+            )
+        root = _locate_root(
+            kind="pretrade_risk",
+            artifact_id=request.incoming_pretrade_risk_id,
+            candidates=(self.output_root, self.order_root),
+        )
+        risk = load_bound_pretrade_risk(
+            risk_root=root,
+            pretrade_risk_id=request.incoming_pretrade_risk_id,
+        )
+        if (
+            risk.manifest.parent_order_plan.manifest_content_hash
+            != incoming.manifest.content_hash()
+        ):
+            raise DailyPaperRunError(
+                "INCOMING_PRETRADE_RISK_ORDER_MISMATCH",
+                "Incoming risk approval binds another order plan.",
+            )
+        if risk.manifest.metrics.execution_date != request.trading_date:
+            raise DailyPaperRunError(
+                "INCOMING_PRETRADE_RISK_DATE_MISMATCH",
+                "Incoming risk approval must target the daily trading date.",
+            )
+        if risk.manifest.request.policy != request.pretrade_risk_policy:
+            raise DailyPaperRunError(
+                "INCOMING_PRETRADE_RISK_POLICY_MISMATCH",
+                "Daily risk policy differs from the immutable incoming approval.",
+            )
+        return risk
+
     def _process_execution(
         self,
         *,
         request: DailyPaperRunRequest,
         incoming: BoundOrderPlan | None,
+        incoming_risk: BoundPreTradeRisk | None,
     ) -> BoundBrokerSimulation | None:
         if incoming is None:
             return None
         order_root = incoming.manifest_path.parents[2]
+        risk_root = (
+            incoming_risk.manifest_path.parents[2]
+            if incoming_risk is not None
+            else self.output_root
+        )
+        costs = request.pretrade_risk_policy
         broker_id = f"{request.daily_run_id}-broker"
         BrokerSimulator(
             order_root=order_root,
@@ -713,12 +828,22 @@ class DailyPaperRunBuilder:
             universe_data_root=self.universe_data_root,
             market_data_root=self.market_data_root,
             output_root=self.output_root,
+            risk_root=risk_root,
             clock=self.clock,
         ).simulate(
             BrokerSimulationRequest(
                 broker_run_id=broker_id,
                 parent_order_plan_id=incoming.manifest.request.order_plan_id,
+                parent_pretrade_risk_id=(
+                    incoming_risk.manifest.request.pretrade_risk_id
+                    if incoming_risk is not None
+                    else None
+                ),
                 parent_price_limit_id=request.parent_price_limit_id,
+                slippage_bps=costs.slippage_bps,
+                commission_bps=costs.commission_bps,
+                minimum_commission_fen=costs.minimum_commission_fen,
+                sell_stamp_tax_bps=costs.sell_stamp_tax_bps,
                 code_commit=request.code_commit,
             )
         )
@@ -834,11 +959,11 @@ class DailyPaperRunBuilder:
         sample: BoundResearchSample,
         snapshot: AccountStateSnapshot,
         risk_breaches: int,
-    ) -> tuple[BoundOrderPlan | None, SignalStatus]:
+    ) -> tuple[BoundOrderPlan | None, BoundPreTradeRisk | None, SignalStatus]:
         if request.signal_target_portfolio_id is None:
-            return None, SignalStatus.NONE
+            return None, None, SignalStatus.NONE
         if risk_breaches:
-            return None, SignalStatus.BLOCKED_BY_RISK
+            return None, None, SignalStatus.BLOCKED_BY_RISK
         order_id = f"{request.daily_run_id}-orders"
         account = account_snapshot_for_date(snapshot, as_of_date=request.trading_date)
         OrderPlanBuilder(
@@ -865,7 +990,26 @@ class DailyPaperRunBuilder:
             raise DailyPaperRunError(
                 "OUTGOING_ORDER_SAMPLE_MISMATCH", "Outgoing orders bind another sample."
             )
-        return outgoing, SignalStatus.ORDER_GENERATED
+        outgoing_risk = None
+        if request.pretrade_risk_enabled:
+            pretrade_risk_id = f"{request.daily_run_id}-pretrade-risk"
+            PreTradeRiskBuilder(
+                order_root=self.output_root,
+                output_root=self.output_root,
+                clock=self.clock,
+            ).build(
+                PreTradeRiskRequest(
+                    pretrade_risk_id=pretrade_risk_id,
+                    parent_order_plan_id=order_id,
+                    policy=request.pretrade_risk_policy,
+                    code_commit=request.code_commit,
+                )
+            )
+            outgoing_risk = load_bound_pretrade_risk(
+                risk_root=self.output_root,
+                pretrade_risk_id=pretrade_risk_id,
+            )
+        return outgoing, outgoing_risk, SignalStatus.ORDER_GENERATED
 
     def _publish(
         self,
@@ -876,10 +1020,12 @@ class DailyPaperRunBuilder:
         limits: BoundPriceLimits,
         parent: BoundDailyPaperRun | None,
         incoming: BoundOrderPlan | None,
+        incoming_risk: BoundPreTradeRisk | None,
         broker: BoundBrokerSimulation | None,
         account: BoundAccountLedger | None,
         account_updated: bool,
         outgoing: BoundOrderPlan | None,
+        outgoing_risk: BoundPreTradeRisk | None,
         computed: _ComputedDailyRun,
     ) -> DailyPaperRunResult:
         artifact_dir = self.output_root / "paper_daily_runs" / request.daily_run_id
@@ -931,10 +1077,12 @@ class DailyPaperRunBuilder:
                 else None
             ),
             incoming_order_plan=_bound_reference(incoming),
+            incoming_pretrade_risk=_bound_reference(incoming_risk),
             broker_simulation=_bound_reference(broker),
             account_ledger=_bound_reference(account),
             account_update_applied=account_updated,
             outgoing_order_plan=_bound_reference(outgoing),
+            outgoing_pretrade_risk=_bound_reference(outgoing_risk),
             valuation_positions_file=_file_manifest(
                 root=self.output_root,
                 path=paths["positions"],
@@ -1009,6 +1157,10 @@ class DailyPaperRunBuilder:
         self._validate_base_parents(request=request, sample=sample, limits=limits)
         parent = self._load_parent_run(request=request, sample=sample)
         incoming = self._load_incoming_order(request=request, sample=sample, parent=parent)
+        incoming_risk = self._load_incoming_pretrade_risk(
+            request=request,
+            incoming=incoming,
+        )
         actual_references = (
             _reference(
                 artifact_id=request.parent_sample_id,
@@ -1030,12 +1182,14 @@ class DailyPaperRunBuilder:
                 else None
             ),
             _bound_reference(incoming),
+            _bound_reference(incoming_risk),
         )
         expected_references = (
             bound.manifest.parent_sample,
             bound.manifest.parent_price_limits,
             bound.manifest.parent_daily_run,
             bound.manifest.incoming_order_plan,
+            bound.manifest.incoming_pretrade_risk,
         )
         if actual_references != expected_references:
             raise DailyPaperRunError(
@@ -1338,8 +1492,10 @@ def _daily_report(
     request: DailyPaperRunRequest,
     valuation: DailyAccountValuation,
     incoming: BoundOrderPlan | None,
+    incoming_risk: BoundPreTradeRisk | None,
     broker: BoundBrokerSimulation | None,
     outgoing: BoundOrderPlan | None,
+    outgoing_risk: BoundPreTradeRisk | None,
     risk_checks: pd.DataFrame,
     reconciliation: pd.DataFrame,
     previous_equity_fen: int,
@@ -1370,9 +1526,15 @@ def _daily_report(
         incoming_order_plan_id=(
             incoming.manifest.request.order_plan_id if incoming is not None else None
         ),
+        incoming_pretrade_risk_id=(
+            incoming_risk.manifest.request.pretrade_risk_id if incoming_risk is not None else None
+        ),
         broker_run_id=(broker.manifest.request.broker_run_id if broker is not None else None),
         outgoing_order_plan_id=(
             outgoing.manifest.request.order_plan_id if outgoing is not None else None
+        ),
+        outgoing_pretrade_risk_id=(
+            outgoing_risk.manifest.request.pretrade_risk_id if outgoing_risk is not None else None
         ),
         next_execution_date=next_execution,
         signal_status=signal_status,
@@ -1463,6 +1625,7 @@ def _bound_reference(bound: object | None) -> ArtifactReference | None:
     manifest = bound.manifest
     artifact_id = (
         getattr(manifest.request, "order_plan_id", None)
+        or getattr(manifest.request, "pretrade_risk_id", None)
         or getattr(manifest.request, "broker_run_id", None)
         or getattr(manifest.request, "account_ledger_id", None)
     )
@@ -1555,9 +1718,11 @@ def _verify_local_references(root: Path, manifest: DailyPaperRunManifest) -> Non
     local = (
         ("paper_daily_runs", manifest.parent_daily_run, True),
         ("order_plans", manifest.incoming_order_plan, False),
+        ("pretrade_risk", manifest.incoming_pretrade_risk, False),
         ("broker_simulations", manifest.broker_simulation, True),
         ("account_ledgers", manifest.account_ledger, True),
         ("order_plans", manifest.outgoing_order_plan, True),
+        ("pretrade_risk", manifest.outgoing_pretrade_risk, True),
     )
     for kind, reference, required in local:
         if reference is None:

@@ -24,6 +24,10 @@ from ashare_quant.execution.order_plan import (
     OrderSide,
     load_bound_order_plan,
 )
+from ashare_quant.execution.pretrade_risk import (
+    BoundPreTradeRisk,
+    load_bound_pretrade_risk,
+)
 from ashare_quant.execution.price_limits import BoundPriceLimits, load_bound_price_limits
 
 _SAFE_ID = r"^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$"
@@ -70,6 +74,7 @@ class BrokerSimulationRequest(BaseModel):
 
     broker_run_id: str = Field(pattern=_SAFE_ID)
     parent_order_plan_id: str = Field(pattern=_SAFE_ID)
+    parent_pretrade_risk_id: str | None = Field(default=None, pattern=_SAFE_ID)
     parent_price_limit_id: str = Field(pattern=_SAFE_ID)
     slippage_bps: NonNegativeInt = Field(default=5, le=10_000)
     commission_bps: NonNegativeInt = Field(default=3, le=10_000)
@@ -78,9 +83,10 @@ class BrokerSimulationRequest(BaseModel):
     code_commit: str = Field(pattern=r"^[0-9a-f]{7,64}$")
 
     def canonical_json(self) -> str:
-        return json.dumps(
-            self.model_dump(mode="json"), ensure_ascii=True, separators=(",", ":"), sort_keys=True
-        )
+        payload = self.model_dump(mode="json")
+        if self.parent_pretrade_risk_id is None:
+            payload.pop("parent_pretrade_risk_id")
+        return json.dumps(payload, ensure_ascii=True, separators=(",", ":"), sort_keys=True)
 
     def content_hash(self) -> str:
         return hashlib.sha256(self.canonical_json().encode("utf-8")).hexdigest()
@@ -106,6 +112,17 @@ class ParentPriceLimitReference(BaseModel):
     request_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     price_limits_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     sample_manifest_content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class ParentPreTradeRiskReference(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    pretrade_risk_id: str = Field(pattern=_SAFE_ID)
+    manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    manifest_content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    request_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    broker_orders_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    order_manifest_content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 class BrokerSimulationMetrics(BaseModel):
@@ -136,7 +153,9 @@ class BrokerSimulationManifest(BaseModel):
     request: BrokerSimulationRequest
     request_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     parent_order_plan: ParentOrderPlanReference
+    parent_pretrade_risk: ParentPreTradeRiskReference | None = None
     parent_price_limits: ParentPriceLimitReference
+    order_input_method: str = "DIRECT_ORDER_PLAN"
     execution_model: str = "T1_OPEN_ADVERSE_SLIPPAGE_FULL_FILL_OR_REJECT"
     account_mutation: bool = False
     execution_outcomes_file: FileManifest
@@ -152,12 +171,29 @@ class BrokerSimulationManifest(BaseModel):
             != self.parent_price_limits.sample_manifest_content_hash
         ):
             raise ValueError("Broker parents must bind the same research sample.")
+        if (self.parent_pretrade_risk is None) != (self.request.parent_pretrade_risk_id is None):
+            raise ValueError("Pre-trade risk reference must match the request.")
+        if (
+            self.parent_pretrade_risk is not None
+            and self.parent_pretrade_risk.pretrade_risk_id != self.request.parent_pretrade_risk_id
+        ):
+            raise ValueError("Pre-trade risk reference does not match the requested ID.")
+        expected_input_method = (
+            "PRETRADE_RISK_APPROVED_BATCH"
+            if self.parent_pretrade_risk is not None
+            else "DIRECT_ORDER_PLAN"
+        )
+        if self.order_input_method != expected_input_method:
+            raise ValueError("Broker order input method does not match its risk parent.")
         return self
 
     def canonical_json(self) -> str:
-        return json.dumps(
-            self.model_dump(mode="json"), ensure_ascii=True, separators=(",", ":"), sort_keys=True
-        )
+        payload = self.model_dump(mode="json")
+        if self.parent_pretrade_risk is None:
+            payload["request"].pop("parent_pretrade_risk_id")
+            payload.pop("parent_pretrade_risk")
+            payload.pop("order_input_method")
+        return json.dumps(payload, ensure_ascii=True, separators=(",", ":"), sort_keys=True)
 
     def content_hash(self) -> str:
         return hashlib.sha256(self.canonical_json().encode("utf-8")).hexdigest()
@@ -194,6 +230,7 @@ class BrokerSimulator:
         universe_data_root: Path,
         market_data_root: Path,
         output_root: Path,
+        risk_root: Path | None = None,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         self.order_root = order_root.resolve()
@@ -202,6 +239,7 @@ class BrokerSimulator:
         self.universe_data_root = universe_data_root.resolve()
         self.market_data_root = market_data_root.resolve()
         self.output_root = output_root.resolve()
+        self.risk_root = (risk_root or order_root).resolve()
         self.clock = clock or (lambda: datetime.now(UTC))
 
     def simulate(self, request: BrokerSimulationRequest) -> BrokerSimulationResult:
@@ -213,6 +251,8 @@ class BrokerSimulator:
             price_limit_id=request.parent_price_limit_id,
         )
         order_parent = _order_reference(order_plan)
+        pretrade_risk = self._load_pretrade_risk(request=request, order_parent=order_parent)
+        risk_parent = _pretrade_risk_reference(pretrade_risk) if pretrade_risk is not None else None
         limit_parent = _price_limit_reference(price_limits)
         if order_parent.sample_manifest_content_hash != limit_parent.sample_manifest_content_hash:
             raise BrokerSimulationError(
@@ -234,6 +274,11 @@ class BrokerSimulator:
         computed = _simulate_orders(
             request=request,
             order_plan=order_plan,
+            orders=(
+                pretrade_risk.broker_orders
+                if pretrade_risk is not None
+                else order_plan.order_intents
+            ),
             price_limits=price_limits,
             bars=frames["bars_daily"],
             daily_status=frames["daily_status"],
@@ -246,6 +291,7 @@ class BrokerSimulator:
                 manifest_path=manifest_path,
                 request=request,
                 order_parent=order_parent,
+                risk_parent=risk_parent,
                 limit_parent=limit_parent,
             )
         if artifact_dir.exists():
@@ -277,7 +323,11 @@ class BrokerSimulator:
             request=request,
             request_hash=request.content_hash(),
             parent_order_plan=order_parent,
+            parent_pretrade_risk=risk_parent,
             parent_price_limits=limit_parent,
+            order_input_method=(
+                "PRETRADE_RISK_APPROVED_BATCH" if risk_parent is not None else "DIRECT_ORDER_PLAN"
+            ),
             execution_outcomes_file=build_file_manifest(
                 root=self.output_root,
                 file_path=outcomes_path,
@@ -293,18 +343,53 @@ class BrokerSimulator:
             handle.write("\n")
         return BrokerSimulationResult(manifest, manifest_path, outcomes_path, False)
 
+    def _load_pretrade_risk(
+        self,
+        *,
+        request: BrokerSimulationRequest,
+        order_parent: ParentOrderPlanReference,
+    ) -> BoundPreTradeRisk | None:
+        if request.parent_pretrade_risk_id is None:
+            return None
+        risk = load_bound_pretrade_risk(
+            risk_root=self.risk_root,
+            pretrade_risk_id=request.parent_pretrade_risk_id,
+        )
+        if risk.manifest.parent_order_plan.manifest_content_hash != (
+            order_parent.manifest_content_hash
+        ):
+            raise BrokerSimulationError(
+                "BROKER_RISK_ORDER_MISMATCH",
+                "Pre-trade risk and Broker must bind the same order plan.",
+            )
+        policy = risk.manifest.request.policy
+        assumptions = (
+            (request.slippage_bps, policy.slippage_bps),
+            (request.commission_bps, policy.commission_bps),
+            (request.minimum_commission_fen, policy.minimum_commission_fen),
+            (request.sell_stamp_tax_bps, policy.sell_stamp_tax_bps),
+        )
+        if any(actual != approved for actual, approved in assumptions):
+            raise BrokerSimulationError(
+                "BROKER_RISK_COST_ASSUMPTION_MISMATCH",
+                "Broker costs must match the pre-trade risk assumptions.",
+            )
+        return risk
+
     def _reuse(
         self,
         *,
         manifest_path: Path,
         request: BrokerSimulationRequest,
         order_parent: ParentOrderPlanReference,
+        risk_parent: ParentPreTradeRiskReference | None,
         limit_parent: ParentPriceLimitReference,
     ) -> BrokerSimulationResult:
         manifest = read_broker_simulation_manifest(manifest_path)
         if (
             manifest.request != request
             or manifest.parent_order_plan != order_parent
+            or manifest.parent_pretrade_risk != risk_parent
             or manifest.parent_price_limits != limit_parent
         ):
             raise BrokerSimulationError(
@@ -347,12 +432,15 @@ def _simulate_orders(
     *,
     request: BrokerSimulationRequest,
     order_plan: BoundOrderPlan,
+    orders: pd.DataFrame | None = None,
     price_limits: BoundPriceLimits,
     bars: pd.DataFrame,
     daily_status: pd.DataFrame,
     execution_date: date,
 ) -> _ComputedBrokerSimulation:
-    orders = order_plan.order_intents.sort_values("sequence", kind="stable")
+    orders = (orders if orders is not None else order_plan.order_intents).sort_values(
+        "sequence", kind="stable"
+    )
     status_rows = daily_status.loc[daily_status["trading_date"] == execution_date].copy()
     bar_rows = bars.loc[bars["trading_date"] == execution_date].copy()
     limit_rows = price_limits.price_limits.loc[
@@ -598,6 +686,18 @@ def _price_limit_reference(price_limits: BoundPriceLimits) -> ParentPriceLimitRe
         request_hash=manifest.request_hash,
         price_limits_sha256=manifest.price_limits_file.sha256,
         sample_manifest_content_hash=manifest.parent_sample.manifest_content_hash,
+    )
+
+
+def _pretrade_risk_reference(risk: BoundPreTradeRisk) -> ParentPreTradeRiskReference:
+    manifest = risk.manifest
+    return ParentPreTradeRiskReference(
+        pretrade_risk_id=manifest.request.pretrade_risk_id,
+        manifest_sha256=_sha256_file(risk.manifest_path),
+        manifest_content_hash=manifest.content_hash(),
+        request_hash=manifest.request_hash,
+        broker_orders_sha256=manifest.broker_orders_file.sha256,
+        order_manifest_content_hash=manifest.parent_order_plan.manifest_content_hash,
     )
 
 
