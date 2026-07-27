@@ -9,7 +9,7 @@
 
 ## 当前状态
 
-`M4B - 强制盘前订单风险闸门已完成`
+`M4C - 模拟交易日终运营与复盘收口已完成`
 
 当前已完成项目边界、数据契约、五张规范表Schema、不可变Manifest、
 CSV/Parquet批次发布，以及Tushare和BaoStock两个隔离的数据适配器。
@@ -87,16 +87,24 @@ M3组合与回测阶段至此完成。
 标记`ATTENTION`。正式正常链又覆盖到2024-05-23，保留无成交日、T+1解锁、连续估值、事后风险、持仓对账
 和恢复日志；6个正式日运行重跑全部幂等复用。M4B没有改写原订单意图，也没有把风险拒绝静默删除。
 
+当前又完成面向日终操作的薄运营层。执行下一日时只需提供父日ID，系统会从父Manifest自动解析入站订单、
+风险审批、有效账户和策略，再复用完整每日运行。正常4日链发布零告警；严格链在信号日发布5条盘前缩量告警，
+执行日成交32,800股并发布5条目标偏差告警。每个运营日同时保存完整日报、盘前与成交摘要、分级告警、
+下一动作和CSV持仓对账。正常与严格共6个运营日完全重跑时，日运行和运营包两层都幂等复用。
+
 ## 关键文档
 
 - [项目范围](docs/project_scope.md)
 - [文档索引](docs/INDEX.md)
-- [当前阶段审核入口](docs/reviews/M4B-pretrade-risk-review.md)
+- [当前阶段审核入口](docs/reviews/M4C-paper-operations-review.md)
+- [模拟交易日终运营包契约V1](docs/paper_operations_contract_v1.md)
 - [盘前订单风险审批契约V1](docs/pretrade_risk_contract_v1.md)
 - [每日模拟交易运行契约V1](docs/daily_paper_trading_contract_v1.md)
 - [盘前风险闸门实现比较](docs/comparisons/22-pretrade-risk-gate.md)
+- [日终运营控制包实现比较](docs/comparisons/23-paper-operations-control-bundle.md)
 - [每日模拟编排实现比较](docs/comparisons/21-daily-paper-run-orchestration.md)
 - [ADR-023：Broker只消费盘前风险批准批次](docs/adr/ADR-023-enforced-pretrade-risk-gate.md)
+- [ADR-024：日终运营从父日解析状态并发布控制包](docs/adr/ADR-024-parent-resolved-paper-operations.md)
 - [ADR-022：每日模拟每次只推进一个交易日](docs/adr/ADR-022-one-session-recoverable-paper-run.md)
 - [与 Qlib、RQAlpha 的定位比较](docs/comparisons/00-project-positioning.md)
 - [ADR-000：项目边界](docs/adr/ADR-000-project-boundary.md)
