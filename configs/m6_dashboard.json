@@ -1,0 +1,7 @@
+{
+  "backtest_id": "three-factor-top5-replay-m3e",
+  "backtest_root": "../runtime/m3e-final",
+  "demo_id": "ashare-e2e-m5a",
+  "demo_root": "../runtime/m5c-final/demo-output",
+  "title": "AShare Quant Observatory"
+}

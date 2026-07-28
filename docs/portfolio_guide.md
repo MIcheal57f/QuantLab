@@ -35,6 +35,7 @@ flowchart LR
     end
 
     Artifacts["不可变产物<br/>Parquet / JSON / CSV + Manifest + SHA-256"]
+    Dashboard["dashboard<br/>只读快照 API + React 量化观察台"]
 
     BaoStock --> Data
     Bundle -. "安全安装已验证父版本" .-> Data
@@ -70,6 +71,7 @@ flowchart LR
     DailyRun --> Artifacts
     Operations --> Artifacts
     Acceptance --> Artifacts
+    Artifacts --> Dashboard
 ```
 
 ### 模块边界
@@ -113,6 +115,7 @@ flowchart TB
 
     Replay["M3E历史回放<br/>24日净值、回撤、Sharpe、换手与成本"]
     Demo["M5A端到端验收<br/>summary + 16 checks + manifest"]
+    Observatory["M6A量化观察台<br/>回测 / 组合 / 执行 / 账户 / 运营 / 血缘"]
 
     BaoStock --> Raw --> Canonical
     BaoStock --> Universe
@@ -141,6 +144,8 @@ flowchart TB
     Target --> Demo
     Limits --> Demo
     Ops --> Demo
+    Replay --> Observatory
+    Demo --> Observatory
 ```
 
 研究评价是独立证据支线：未来收益标签用于评价因子，不进入目标组合。目标组合只读取无标签因子信号，并在调仓日完成横截面

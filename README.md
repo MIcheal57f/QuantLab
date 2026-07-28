@@ -9,7 +9,20 @@
 
 ## 当前状态
 
-`M5C - 可移交输入包与干净环境交付验收已完成`
+`M6A - 专业只读量化观察台已完成`
+
+## 可视化观察台
+
+观察台不是独立计算器，也不修改订单、账户或风险状态。Python 服务启动时通过现有绑定加载器校验 M5C Demo 与 M3E 回测产物，浏览器只读取一个带内容哈希的快照。左侧导航覆盖系统总览、回测表现、目标组合、订单与执行、账户账本、运营与告警及数据血缘。
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,dashboard]"
+npm --prefix frontend install
+npm --prefix frontend run build
+.\.venv\Scripts\python.exe scripts/run_dashboard.py --config configs/m6_dashboard.json
+```
+
+打开 `http://127.0.0.1:8765`。默认配置读取 `runtime/m5c-final/demo-output` 与 `runtime/m3e-final`；这些目录必须先存在并通过各自 Manifest/Hash 校验。API 只提供 `GET /api/v1/health` 和 `GET /api/v1/snapshot`。
 
 ## 快速验收
 
@@ -144,7 +157,7 @@ BaoStock、point-in-time样本、因子、组合、订单、风险、成交、�
 - [项目范围](docs/project_scope.md)
 - [文档索引](docs/INDEX.md)
 - [作品集导览：总架构、数据血缘与关键产物](docs/portfolio_guide.md)
-- [当前阶段审核入口](docs/reviews/M5C-portable-delivery-review.md)
+- [当前阶段审核入口](docs/reviews/M6A-quant-observatory-review.md)
 - [可移交演示输入包契约V1](docs/demo_input_bundle_contract_v1.md)
 - [一键端到端验收审核](docs/reviews/M5A-end-to-end-acceptance-review.md)
 - [端到端作品集验收演示契约V1](docs/end_to_end_demo_contract_v1.md)

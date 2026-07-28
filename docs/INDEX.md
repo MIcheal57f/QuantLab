@@ -2,13 +2,14 @@
 
 ## 当前审核入口
 
-- [M5C：可移交输入包与干净环境交付审核](reviews/M5C-portable-delivery-review.md)
+- [M6A：专业只读量化观察台审核](reviews/M6A-quant-observatory-review.md)
 
 每完成一个阶段，先阅读对应的审核文档，再按审核文档给出的顺序查看证据、比较、契约和 ADR。
 
 ## 作品集导览
 
 - [总架构图、数据血缘图与关键产物导航](portfolio_guide.md)
+- [M6A：专业只读量化观察台审核](reviews/M6A-quant-observatory-review.md)
 - [M5C：可移交输入包与干净环境交付审核](reviews/M5C-portable-delivery-review.md)
 - [M5B：作品集架构、血缘与产物导航审核](reviews/M5B-portfolio-presentation-review.md)
 - [M5A：一键端到端作品集验收审核](reviews/M5A-end-to-end-acceptance-review.md)
@@ -142,3 +143,4 @@
 - [M5A：一键端到端作品集验收审核](reviews/M5A-end-to-end-acceptance-review.md)
 - [M5B：作品集架构、血缘与产物导航审核](reviews/M5B-portfolio-presentation-review.md)
 - [M5C：可移交输入包与干净环境交付审核](reviews/M5C-portable-delivery-review.md)
+- [M6A：专业只读量化观察台审核](reviews/M6A-quant-observatory-review.md)

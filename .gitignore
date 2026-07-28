@@ -12,6 +12,9 @@ venv/
 .vscode/
 build/
 dist/
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
 *.egg-info/
 runtime/
 data/raw/
