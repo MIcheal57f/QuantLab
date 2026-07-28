@@ -2,13 +2,14 @@
 
 ## 当前审核入口
 
-- [M5B：作品集架构、血缘与产物导航审核](reviews/M5B-portfolio-presentation-review.md)
+- [M5C：可移交输入包与干净环境交付审核](reviews/M5C-portable-delivery-review.md)
 
 每完成一个阶段，先阅读对应的审核文档，再按审核文档给出的顺序查看证据、比较、契约和 ADR。
 
 ## 作品集导览
 
 - [总架构图、数据血缘图与关键产物导航](portfolio_guide.md)
+- [M5C：可移交输入包与干净环境交付审核](reviews/M5C-portable-delivery-review.md)
 - [M5B：作品集架构、血缘与产物导航审核](reviews/M5B-portfolio-presentation-review.md)
 - [M5A：一键端到端作品集验收审核](reviews/M5A-end-to-end-acceptance-review.md)
 
@@ -57,6 +58,7 @@
 - [盘前风险闸门实现比较](comparisons/22-pretrade-risk-gate.md)
 - [日终运营控制包实现比较](comparisons/23-paper-operations-control-bundle.md)
 - [端到端演示边界实现比较](comparisons/24-end-to-end-demo-boundary.md)
+- [可移交演示数据边界比较](comparisons/25-portable-demo-delivery-boundary.md)
 - [ADR-001：数据模型与存储](adr/ADR-001-data-model.md)
 - [ADR-002：Point-in-time](adr/ADR-002-point-in-time.md)
 - [ADR-003：数据发布协议](adr/ADR-003-data-publication.md)
@@ -82,6 +84,7 @@
 - [ADR-023：Broker只消费盘前风险批准批次](adr/ADR-023-enforced-pretrade-risk-gate.md)
 - [ADR-024：日终运营从父日解析状态并发布控制包](adr/ADR-024-parent-resolved-paper-operations.md)
 - [ADR-025：作品集演示从真实验证样本重建下游产物](adr/ADR-025-rebuild-demo-from-verified-sample.md)
+- [ADR-026：真实演示数据使用私下交付的哈希验证输入包](adr/ADR-026-private-hash-verified-demo-input-bundle.md)
 
 ## 数据契约
 
@@ -107,6 +110,7 @@
 - [盘前订单风险审批契约V1](pretrade_risk_contract_v1.md)
 - [模拟交易日终运营包契约V1](paper_operations_contract_v1.md)
 - [端到端作品集验收演示契约V1](end_to_end_demo_contract_v1.md)
+- [可移交演示输入包契约V1](demo_input_bundle_contract_v1.md)
 
 数据契约是后续代码实现的依据。代码字段、主键、时间语义和校验规则必须与该文档保持一致；改变契约前必须先修改文档和对应 ADR。
 
@@ -137,3 +141,4 @@
 - [M4C：模拟交易日终运营与复盘收口审核](reviews/M4C-paper-operations-review.md)
 - [M5A：一键端到端作品集验收审核](reviews/M5A-end-to-end-acceptance-review.md)
 - [M5B：作品集架构、血缘与产物导航审核](reviews/M5B-portfolio-presentation-review.md)
+- [M5C：可移交输入包与干净环境交付审核](reviews/M5C-portable-delivery-review.md)

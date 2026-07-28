@@ -13,6 +13,7 @@
 flowchart LR
     subgraph Inputs["输入与时钟"]
         BaoStock["BaoStock<br/>证券与日行情"]
+        Bundle["M5C固定输入包<br/>私下交付 + SHA-256"]
         Config["显式配置<br/>日期、因子、组合与风险参数"]
         HistoryClock["历史交易日时钟"]
         DailyClock["单日推进时钟"]
@@ -36,6 +37,7 @@ flowchart LR
     Artifacts["不可变产物<br/>Parquet / JSON / CSV + Manifest + SHA-256"]
 
     BaoStock --> Data
+    Bundle -. "安全安装已验证父版本" .-> Data
     Config --> Data
     Config --> Research
     Config --> Portfolio
@@ -95,6 +97,7 @@ flowchart TB
     Canonical["规范数据版本<br/>instruments / calendar / bars / status / adjustment factors"]
     Universe["历史股票池<br/>有界成员区间"]
     Sample["PIT研究样本<br/>父Universe + 父行情Manifest"]
+    Portable["M5C可移交输入包<br/>19文件 + 逐文件SHA-256"]
 
     Factors["三个因子数据集<br/>momentum_20 / reversal_5 / volatility_20"]
     Evaluation["研究评价支线<br/>Rank IC / 分组收益 / MAD / Z-score"]
@@ -115,7 +118,11 @@ flowchart TB
     BaoStock --> Universe
     Universe --> Sample
     Canonical --> Sample
+    Universe --> Portable
+    Canonical --> Portable
+    Sample --> Portable
     Sample --> Factors
+    Portable -. "目标机验证安装" .-> Factors
     Factors --> Evaluation
     Factors --> Target
     Sample --> Limits
@@ -162,6 +169,7 @@ MAD缩尾、Z-score、方向调整和等权合成。交易时间语义是T日收
 | 中断后是否可恢复、重复运行是否幂等 | `state.json`、`request.json`、`history.jsonl` | `runtime/m5a-final/paper_run_journals/ashare-e2e-m5a-strict-20240521/` | [M4A审核](reviews/M4A-daily-paper-run-review.md) |
 | 操作人员每天看什么 | `operations_report.json`、`alerts.parquet`、`position_reconciliation.csv` | `runtime/m5a-final/paper_operations/ashare-e2e-m5a-ops-strict-20240521/` | [M4C审核](reviews/M4C-paper-operations-review.md) |
 | 整条链路是否通过统一验收 | `demo_summary.json`、`acceptance_checks.parquet`、`manifest.json` | `runtime/m5a-final/end_to_end_demos/ashare-e2e-m5a/` | [M5A审核](reviews/M5A-end-to-end-acceptance-review.md) |
+| 新机器能否在没有原`runtime/`时复现 | `bundle_manifest.json`、正式ZIP SHA-256、干净环境Demo | `runtime/m5c-final/ashare-e2e-m5a-input-v1.zip`和`runtime/m5c-final/demo-output/` | [M5C审核](reviews/M5C-portable-delivery-review.md) |
 
 ### 两条代表性证据链
 
@@ -177,15 +185,17 @@ M3E的24日历史回放总收益为-3.9163%、最大回撤为5.2151%、Sharpe为
 
 1. 阅读本页两张图，先确认系统边界和血缘。
 2. 阅读[M5A审核](reviews/M5A-end-to-end-acceptance-review.md)，查看固定身份、16项验收和不可变哈希。
-3. 运行一键演示，在空输出目录重建M2-M4下游产物：
+3. 从项目作者处取得固定输入包，核对SHA-256后，在空输入和输出目录重建M2-M4下游产物：
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/run_end_to_end_demo.py `
   --config configs/m5a_demo.json `
-  --output-root runtime/m5a-demo
+  --input-bundle .\ashare-e2e-m5a-input-v1.zip `
+  --input-root runtime/portable-input `
+  --output-root runtime/portable-output
 ```
 
-4. 先打开`end_to_end_demos/ashare-e2e-m5a/demo_summary.json`和`acceptance_checks.parquet`，再沿Manifest下钻正常链或严格链。
+4. 先打开`runtime/portable-output/end_to_end_demos/ashare-e2e-m5a/demo_summary.json`和`acceptance_checks.parquet`，再沿Manifest下钻正常链或严格链。输入包格式和公开分发边界见[可移交演示输入包契约](demo_input_bundle_contract_v1.md)。
 5. 需要完整回测指标时转到[M3E审核](reviews/M3E-daily-replay-review.md)；需要每日恢复和运营控制时转到[M4A审核](reviews/M4A-daily-paper-run-review.md)与[M4C审核](reviews/M4C-paper-operations-review.md)。
 
 ## 面试讲解主线

@@ -11,7 +11,7 @@
 |---|---|---|
 | 总架构图 | 输入与时钟、领域模块、运行编排、不可变产物四层图 | 完成 |
 | 数据血缘图 | BaoStock到研究样本、因子、目标、订单、风险、成交、账户、运营和验收的父链图 | 完成 |
-| 关键产物导航 | 按12个可验证问题列出首要文件、正式位置和阶段审核 | 完成 |
+| 关键产物导航 | 按13个可验证问题列出首要文件、正式位置和阶段审核 | 完成，并由M5C补充可移交性 |
 | 面试表达 | 最短演示路径、两条代表性证据链和讲解主线 | 完成 |
 
 统一入口：[AShare Quant System作品集导览](../portfolio_guide.md)。
@@ -36,7 +36,7 @@ M5B没有增加因子、交易规则、回测算法、事件引擎、Web界面�
 
 ```text
 Mermaid diagrams: 2
-Artifact navigation questions: 12
+Artifact navigation questions: 13
 Architecture boundary table: 8 modules
 One-command demo entry: present
 Tracked runtime binaries: 0
@@ -49,9 +49,9 @@ Financial logic changes: 0
 ## 验证记录
 
 ```text
-Mermaid render via Kroki: 2/2 HTTP 200
-Architecture SVG viewBox: 0 0 2597.984375 984
-Lineage SVG viewBox: 0 0 1254.98828125 1894
+Mermaid render via Kroki after M5C refresh: 2/2 HTTP 200
+Architecture SVG viewBox: 0 0 2758 1112
+Lineage SVG viewBox: 0 0 1678.91796875 2022
 Formal artifact navigation targets: passed
 Local Markdown links: passed
 Git diff check: passed

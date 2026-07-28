@@ -9,7 +9,40 @@
 
 ## 当前状态
 
-`M5B - 作品集架构、血缘与产物导航已完成`
+`M5C - 可移交输入包与干净环境交付验收已完成`
+
+## 快速验收
+
+环境要求：Windows PowerShell、Git、Python 3.11至3.13。首次安装：
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+```
+
+固定包演示只需要核心依赖；`baostock`可选依赖仅在重新联网采集时需要。
+
+真实BaoStock演示输入不进入公开Git仓库，由项目作者单独提供`ashare-e2e-m5a-input-v1.zip`。运行前核对：
+
+```powershell
+Get-FileHash .\ashare-e2e-m5a-input-v1.zip -Algorithm SHA256
+```
+
+预期SHA-256：`f515472ceeea1e40e12295f3a227fe6d127649dfc94ec2fb3bbe522fcf355bec`。
+
+一条命令安装输入包并重建研究到运营链：
+
+```powershell
+.\.venv\Scripts\python.exe scripts/run_end_to_end_demo.py `
+  --config configs/m5a_demo.json `
+  --input-bundle .\ashare-e2e-m5a-input-v1.zip `
+  --input-root runtime/portable-input `
+  --output-root runtime/portable-output
+```
+
+预期输出为`status: PASS`、`passed_checks: 16`、`failed_checks: 0`。先查看
+`runtime/portable-output/end_to_end_demos/ashare-e2e-m5a/demo_summary.json`和`acceptance_checks.parquet`，
+再沿同目录`manifest.json`下钻关键产物。没有Git元数据的源码归档需要额外传入`--code-commit`。
 
 当前已完成项目边界、数据契约、五张规范表Schema、不可变Manifest、
 CSV/Parquet批次发布，以及Tushare和BaoStock两个隔离的数据适配器。
@@ -102,12 +135,17 @@ BaoStock、point-in-time样本、因子、组合、订单、风险、成交、�
 并按审核问题导航到正式Manifest、摘要和明细产物。导航明确展示现金与持仓流水、T+1待结算和持仓对账，
 不把系统简化为余额或收益计算。
 
+当前又完成可移交交付。正式真实输入被导出为19个文件、1.14 MB的确定性ZIP，每个成员都有大小和SHA-256；
+安装器拒绝路径穿越、额外文件、篡改和资源超限，并在原子安装前重新验证完整研究样本父链。实现提交的无Git源码归档
+在独立Python 3.11环境安装后，从该ZIP重建出16/16 PASS；相同命令第二次运行时输入、子产物和Demo三层均幂等复用。
+
 ## 关键文档
 
 - [项目范围](docs/project_scope.md)
 - [文档索引](docs/INDEX.md)
 - [作品集导览：总架构、数据血缘与关键产物](docs/portfolio_guide.md)
-- [当前阶段审核入口](docs/reviews/M5B-portfolio-presentation-review.md)
+- [当前阶段审核入口](docs/reviews/M5C-portable-delivery-review.md)
+- [可移交演示输入包契约V1](docs/demo_input_bundle_contract_v1.md)
 - [一键端到端验收审核](docs/reviews/M5A-end-to-end-acceptance-review.md)
 - [端到端作品集验收演示契约V1](docs/end_to_end_demo_contract_v1.md)
 - [模拟交易日终运营包契约V1](docs/paper_operations_contract_v1.md)
