@@ -1,5 +1,6 @@
 {
   "market_data_root": "../runtime/m1j-final",
+  "portable_bundle_id": "ashare-e2e-m5a-input-v1",
   "request": {
     "analysis_end": "2024-06-21",
     "analysis_start": "2024-05-20",
