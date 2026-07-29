@@ -8,13 +8,15 @@
 
 ## 作品集导览
 
+- [低负担快速导览：写给第一次了解项目、注意力容易分散的读者](focus_friendly_project_guide.md)
 - [总架构图、数据血缘图与关键产物导航](portfolio_guide.md)
 - [M6A：专业只读量化观察台审核](reviews/M6A-quant-observatory-review.md)
 - [M5C：可移交输入包与干净环境交付审核](reviews/M5C-portable-delivery-review.md)
 - [M5B：作品集架构、血缘与产物导航审核](reviews/M5B-portfolio-presentation-review.md)
 - [M5A：一键端到端作品集验收审核](reviews/M5A-end-to-end-acceptance-review.md)
 
-首次阅读建议从作品集导览开始；需要字段级语义时，再进入下方契约、ADR和阶段审核。
+第一次接触量化或不适合长时间连续阅读时，先看低负担快速导览；已经了解量化流程时，
+直接阅读完整作品集导览。需要字段级语义时，再进入下方契约、ADR和阶段审核。
 
 ## 项目范围
 

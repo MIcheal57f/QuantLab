@@ -208,6 +208,7 @@ BaoStock、point-in-time样本、因子、组合、订单、风险、成交、�
 
 ## 关键文档
 
+- [低负担快速导览：第一次了解项目从这里开始](docs/focus_friendly_project_guide.md)
 - [CSI800 2018-2024固定配置](configs/csi800_2018_2024.json)
 - [项目范围](docs/project_scope.md)
 - [文档索引](docs/INDEX.md)
