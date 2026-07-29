@@ -1,0 +1,63 @@
+{
+  "project": "AShare Quant System",
+  "universe": {
+    "source_key": "csi800",
+    "universe_id": "CSI800",
+    "coverage_start": "2018-01-01",
+    "coverage_end": "2024-12-31",
+    "data_version": "csi800-pit-2018-2024-v1",
+    "run_id": "csi800-universe-2018-2024-v1"
+  },
+  "market": {
+    "warmup_start": "2017-11-01",
+    "end": "2024-12-31",
+    "data_version": "csi800-market-20171101-20241231-v1",
+    "run_id": "csi800-market-20171101-20241231-v1",
+    "chunk_size": 25
+  },
+  "sample": {
+    "sample_id": "csi800-history-2018-2024-v1",
+    "membership_start": "2018-01-01",
+    "analysis_end": "2024-12-31",
+    "minimum_open_days": 1700,
+    "minimum_warmup_open_days": 21,
+    "minimum_member_count": 800
+  },
+  "periods": {
+    "research": {
+      "start": "2018-01-01",
+      "end": "2022-12-31"
+    },
+    "validation": {
+      "start": "2023-01-01",
+      "end": "2023-12-31"
+    },
+    "out_of_sample": {
+      "start": "2024-01-01",
+      "end": "2024-12-31"
+    }
+  },
+  "factors": [
+    {
+      "kind": "MOMENTUM",
+      "lookback_sessions": 20
+    },
+    {
+      "kind": "REVERSAL",
+      "lookback_sessions": 5
+    },
+    {
+      "kind": "VOLATILITY",
+      "lookback_sessions": 20
+    }
+  ],
+  "roots": {
+    "universe_data": "runtime/csi800/universe",
+    "market_data": "runtime/csi800/market",
+    "sample_output": "runtime/csi800/sample"
+  },
+  "execution_scope": {
+    "validation_mode_2023": "FACTOR_AND_PORTFOLIO",
+    "out_of_sample_mode_2024": "FULL_EXECUTION_BACKTEST"
+  }
+}

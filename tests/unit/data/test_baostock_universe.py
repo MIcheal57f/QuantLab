@@ -18,6 +18,7 @@ ADDED_CODES = tuple(f"sh.{ticker:06d}" for ticker in range(601000, 601012))
 REMOVED_CODES = BASE_CODES[:12]
 RETAINED_CODES = BASE_CODES[12:]
 NEW_CODES = RETAINED_CODES + ADDED_CODES
+CSI500_CODES = tuple(f"sz.{ticker:06d}" for ticker in range(100000, 100500))
 
 
 class FakeResult:
@@ -56,7 +57,8 @@ class FakeUniverseClient:
             "2024-05-26": ("2024-05-20", BASE_CODES),
         }
         self.master_rows = [
-            [code, f"Stock {code}", "2000-01-01", "", "1", "1"] for code in BASE_CODES + ADDED_CODES
+            [code, f"Stock {code}", "2000-01-01", "", "1", "1"]
+            for code in BASE_CODES + ADDED_CODES + CSI500_CODES
         ]
 
     def login(self) -> FakeResult:
@@ -74,6 +76,15 @@ class FakeUniverseClient:
         return FakeResult(
             ["updateDate", "code", "code_name"],
             [[update_date, code, f"Member {code}"] for code in codes],
+        )
+
+    def query_zz500_stocks(self, **kwargs: object) -> FakeResult:
+        query_date = str(kwargs["date"])
+        self.snapshot_calls.append(f"csi500:{query_date}")
+        update_date, _ = self.snapshots[query_date]
+        return FakeResult(
+            ["updateDate", "code", "code_name"],
+            [[update_date, code, f"Member {code}"] for code in CSI500_CODES],
         )
 
     def query_stock_basic(self, **kwargs: object) -> FakeResult:
@@ -179,12 +190,75 @@ def test_incomplete_constituent_snapshot_is_rejected() -> None:
 
 def test_member_missing_from_stock_master_is_rejected() -> None:
     client = FakeUniverseClient()
-    client.master_rows = client.master_rows[:-1]
+    client.master_rows = [row for row in client.master_rows if row[0] != ADDED_CODES[-1]]
 
     with pytest.raises(BaoStockSourceError) as captured:
         load_history(client)
 
     assert captured.value.code == "UNIVERSE_MEMBER_WITHOUT_INSTRUMENT"
+
+
+def test_csi800_combines_point_in_time_csi300_and_csi500_histories() -> None:
+    client = FakeUniverseClient()
+
+    result = BaoStockUniverseSource(client).load_history(
+        universe="csi800",
+        start_date=START,
+        end_date=END,
+        data_version="v20240621-csi800",
+        system_available_at=FETCHED_AT,
+    )
+
+    assert result.provider_snapshot_count == 10
+    assert result.distinct_composition_count == 2
+    assert len(result.instruments) == 812
+    repository = UniverseRepository(
+        instruments=result.instruments,
+        universes=result.universes,
+        memberships=result.universe_memberships,
+    )
+    before = repository.members(
+        universe_id="CSI800",
+        on_date=date(2024, 6, 14),
+        data_version="v20240621-csi800",
+        as_of=datetime(2024, 6, 14, 8, tzinfo=UTC),
+    )
+    after = repository.members(
+        universe_id="CSI800",
+        on_date=date(2024, 6, 18),
+        data_version="v20240621-csi800",
+        as_of=datetime(2024, 6, 18, 8, tzinfo=UTC),
+    )
+    assert len(before) == len(after) == 800
+    assert "600000.SH" in set(before["symbol"])
+    assert "600000.SH" not in set(after["symbol"])
+    assert set(before["symbol"]) >= {"100000.SZ", "100499.SZ"}
+
+
+def test_csi800_rejects_overlapping_component_members() -> None:
+    client = FakeUniverseClient()
+    overlapping = (BASE_CODES[0], *CSI500_CODES[1:])
+
+    def overlapping_snapshot(**kwargs: object) -> FakeResult:
+        query_date = str(kwargs["date"])
+        update_date, _ = client.snapshots[query_date]
+        return FakeResult(
+            ["updateDate", "code", "code_name"],
+            [[update_date, code, code] for code in overlapping],
+        )
+
+    client.query_zz500_stocks = overlapping_snapshot  # type: ignore[method-assign]
+
+    with pytest.raises(BaoStockSourceError) as captured:
+        BaoStockUniverseSource(client).load_history(
+            universe="csi800",
+            start_date=START,
+            end_date=END,
+            data_version="v20240621-csi800-overlap",
+            system_available_at=FETCHED_AT,
+        )
+
+    assert captured.value.code == "COMPOSITE_UNIVERSE_OVERLAP"
 
 
 def test_ambiguous_or_future_revision_is_rejected() -> None:

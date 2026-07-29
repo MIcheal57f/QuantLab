@@ -14,6 +14,12 @@ from ashare_quant.data.baostock_universe import (
     BaoStockUniverseSpec,
     universe_source_request_hash,
 )
+from ashare_quant.data.chunked_ingestion import (
+    BaoStockChunkedIngestionRequest,
+    BaoStockChunkedIngestionRunner,
+    ChunkCheckpointManifest,
+    ChunkedIngestionRunSnapshot,
+)
 from ashare_quant.data.cross_table import CORE_MARKET_TABLES, MarketDataBatchValidator
 from ashare_quant.data.csv_adapter import ContractCsvAdapter
 from ashare_quant.data.errors import DataValidationError, ValidationIssue
@@ -61,11 +67,17 @@ from ashare_quant.data.publisher import (
 )
 from ashare_quant.data.research_sample import (
     BoundResearchSample,
+    HistoricalResearchSampleBuilder,
+    HistoricalResearchSampleManifest,
+    HistoricalResearchSampleMetrics,
+    HistoricalResearchSampleRequest,
+    HistoricalResearchSampleResult,
     LoadedDataVersion,
     ParentDataVersionReference,
     ResearchSampleBuilder,
     ResearchSampleError,
     ResearchSampleManifest,
+    ResearchSampleManifestLike,
     ResearchSampleMetrics,
     ResearchSampleRequest,
     ResearchSampleResult,
@@ -93,6 +105,8 @@ __all__ = [
     "SCHEMAS",
     "SUPPORTED_BAOSTOCK_UNIVERSES",
     "UNIVERSE_TABLES",
+    "BaoStockChunkedIngestionRequest",
+    "BaoStockChunkedIngestionRunner",
     "BaoStockClient",
     "BaoStockDataSlice",
     "BaoStockDataSource",
@@ -106,6 +120,8 @@ __all__ = [
     "BaoStockUniverseSpec",
     "BoundResearchSample",
     "CheckpointManifest",
+    "ChunkCheckpointManifest",
+    "ChunkedIngestionRunSnapshot",
     "ContractCsvAdapter",
     "CsvBatchPublicationRequest",
     "CsvBatchPublicationResult",
@@ -124,6 +140,11 @@ __all__ = [
     "FrameBatchPublicationResult",
     "FrameBatchPublisher",
     "FrameDatasetInput",
+    "HistoricalResearchSampleBuilder",
+    "HistoricalResearchSampleManifest",
+    "HistoricalResearchSampleMetrics",
+    "HistoricalResearchSampleRequest",
+    "HistoricalResearchSampleResult",
     "IngestionRunError",
     "IngestionRunSnapshot",
     "IngestionState",
@@ -139,6 +160,7 @@ __all__ = [
     "ResearchSampleBuilder",
     "ResearchSampleError",
     "ResearchSampleManifest",
+    "ResearchSampleManifestLike",
     "ResearchSampleMetrics",
     "ResearchSampleRequest",
     "ResearchSampleResult",

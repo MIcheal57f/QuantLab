@@ -8,6 +8,10 @@ import subprocess
 from datetime import date
 from pathlib import Path
 
+from ashare_quant.data.chunked_ingestion import (
+    BaoStockChunkedIngestionRequest,
+    BaoStockChunkedIngestionRunner,
+)
 from ashare_quant.data.ingestion import (
     BaoStockIngestionRequest,
     BaoStockIngestionRunner,
@@ -21,19 +25,27 @@ def main() -> None:
     parser.add_argument("--start", required=True, type=date.fromisoformat)
     parser.add_argument("--end", required=True, type=date.fromisoformat)
     parser.add_argument("--code", action="append", required=True)
+    parser.add_argument("--chunk-size", type=int, default=None)
     parser.add_argument("--data-root", type=Path, default=Path("runtime/data"))
     parser.add_argument("--code-commit", default=None)
     args = parser.parse_args()
 
-    request = BaoStockIngestionRequest(
-        run_id=args.run_id,
-        data_version=args.data_version,
-        codes=tuple(args.code),
-        start_date=args.start,
-        end_date=args.end,
-        code_commit=args.code_commit or _git_commit(),
-    )
-    result = BaoStockIngestionRunner(data_root=args.data_root).run(request)
+    request_values = {
+        "run_id": args.run_id,
+        "data_version": args.data_version,
+        "codes": tuple(args.code),
+        "start_date": args.start,
+        "end_date": args.end,
+        "code_commit": args.code_commit or _git_commit(),
+    }
+    if args.chunk_size is None:
+        request = BaoStockIngestionRequest.model_validate(request_values)
+        result = BaoStockIngestionRunner(data_root=args.data_root).run(request)
+    else:
+        request = BaoStockChunkedIngestionRequest.model_validate(
+            {**request_values, "chunk_size": args.chunk_size}
+        )
+        result = BaoStockChunkedIngestionRunner(data_root=args.data_root).run(request)
     summary = {
         "attempt": result.attempt,
         "data_version": result.manifest.data_version,

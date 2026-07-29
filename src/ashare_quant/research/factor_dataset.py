@@ -15,7 +15,12 @@ import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, field_validator, model_validator
 
 from ashare_quant.data.manifest import FileManifest, build_file_manifest
-from ashare_quant.data.research_sample import ResearchSampleManifest, load_bound_research_sample
+from ashare_quant.data.research_sample import (
+    HistoricalResearchSampleManifest,
+    ResearchSampleManifest,
+    ResearchSampleManifestLike,
+    load_bound_research_sample,
+)
 from ashare_quant.research.factor_definitions import (
     FactorMetadata,
     FactorSpec,
@@ -453,25 +458,37 @@ def load_bound_factor_signals(
 def _validate_request_against_sample(
     *,
     request: FactorDatasetRequest,
-    sample: ResearchSampleManifest,
+    sample: ResearchSampleManifestLike,
 ) -> None:
     sample_request = sample.request
-    if request.analysis_start < sample_request.selection_date:
+    earliest_analysis = (
+        sample_request.membership_start
+        if isinstance(sample, HistoricalResearchSampleManifest)
+        else sample_request.selection_date
+    )
+    if request.analysis_start < earliest_analysis:
         raise FactorDatasetError(
             "ANALYSIS_PRECEDES_SAMPLE_SELECTION",
-            "analysis_start cannot precede the historical sample selection date.",
+            "analysis_start cannot precede the sample's point-in-time coverage.",
         )
     if request.analysis_end > sample_request.analysis_end:
         raise FactorDatasetError(
             "ANALYSIS_EXCEEDS_SAMPLE_COVERAGE",
             "analysis_end exceeds the bound market-data coverage.",
         )
-    if request.factor.lookback_sessions + 1 > sample.metrics.history_open_days:
+    warmup_open_days = (
+        sample.metrics.warmup_open_days
+        if isinstance(sample, HistoricalResearchSampleManifest)
+        else sample.metrics.history_open_days
+    )
+    if request.factor.lookback_sessions + 1 > warmup_open_days:
         raise FactorDatasetError(
             "INSUFFICIENT_SAMPLE_WARMUP",
             "The bound sample does not contain enough history for this factor.",
         )
-    if request.label_end_offset_sessions > sample.metrics.future_open_days:
+    if isinstance(sample, ResearchSampleManifest) and (
+        request.label_end_offset_sessions > sample.metrics.future_open_days
+    ):
         raise FactorDatasetError(
             "INSUFFICIENT_SAMPLE_FUTURE",
             "The bound sample does not contain enough future sessions for this label.",

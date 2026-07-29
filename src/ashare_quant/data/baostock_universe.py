@@ -33,6 +33,7 @@ class BaoStockUniverseSpec:
     benchmark_symbol: str
     endpoint: str
     expected_member_count: int
+    component_universes: tuple[str, ...] = ()
 
 
 SUPPORTED_BAOSTOCK_UNIVERSES = MappingProxyType(
@@ -50,6 +51,14 @@ SUPPORTED_BAOSTOCK_UNIVERSES = MappingProxyType(
             benchmark_symbol="000905.SH",
             endpoint="query_zz500_stocks",
             expected_member_count=500,
+        ),
+        "csi800": BaoStockUniverseSpec(
+            universe_id="CSI800",
+            name="中证800",
+            benchmark_symbol="000906.SH",
+            endpoint="query_hs300_stocks+query_zz500_stocks",
+            expected_member_count=800,
+            component_universes=("csi300", "csi500"),
         ),
         "sse50": BaoStockUniverseSpec(
             universe_id="SSE50",
@@ -125,11 +134,27 @@ class BaoStockUniverseSource(BaoStockDataSource):
         self._login()
         failed = False
         try:
-            revisions = self._load_revisions(
-                spec=spec,
-                start_date=start_date,
-                end_date=end_date,
-            )
+            if spec.component_universes:
+                component_revisions = tuple(
+                    self._load_revisions(
+                        spec=_resolve_spec(component),
+                        start_date=start_date,
+                        end_date=end_date,
+                    )
+                    for component in spec.component_universes
+                )
+                revisions = _combine_component_revisions(
+                    spec=spec,
+                    component_revisions=component_revisions,
+                )
+                provider_snapshot_count = sum(len(items) for items in component_revisions)
+            else:
+                revisions = self._load_revisions(
+                    spec=spec,
+                    start_date=start_date,
+                    end_date=end_date,
+                )
+                provider_snapshot_count = len(revisions)
             compositions = _coalesce_compositions(revisions)
             instruments = self._load_master_instruments(
                 member_codes=frozenset().union(
@@ -164,7 +189,7 @@ class BaoStockUniverseSource(BaoStockDataSource):
                 instruments=instruments,
                 universes=universes,
                 universe_memberships=memberships,
-                provider_snapshot_count=len(revisions),
+                provider_snapshot_count=provider_snapshot_count,
                 distinct_composition_count=len(compositions),
                 source_request_hash=universe_source_request_hash(
                     universe=universe,
@@ -360,6 +385,53 @@ def _coalesce_compositions(
         if not compositions or revision.members != compositions[-1].members:
             compositions.append(revision)
     return tuple(compositions)
+
+
+def _combine_component_revisions(
+    *,
+    spec: BaoStockUniverseSpec,
+    component_revisions: tuple[tuple[_CompositionRevision, ...], ...],
+) -> tuple[_CompositionRevision, ...]:
+    if not component_revisions or any(not items for items in component_revisions):
+        raise BaoStockSourceError(
+            "EMPTY_COMPOSITE_UNIVERSE_COMPONENT",
+            f"{spec.universe_id} requires a non-empty history for every component.",
+        )
+    effective_dates = sorted(
+        {revision.effective_date for items in component_revisions for revision in items}
+    )
+    combined: list[_CompositionRevision] = []
+    for effective_date in effective_dates:
+        active_components: list[frozenset[str]] = []
+        for revisions in component_revisions:
+            eligible = [
+                revision for revision in revisions if revision.effective_date <= effective_date
+            ]
+            if not eligible:
+                break
+            active_components.append(eligible[-1].members)
+        if len(active_components) != len(component_revisions):
+            continue
+        total_members = sum(len(members) for members in active_components)
+        union = frozenset().union(*active_components)
+        if len(union) != total_members:
+            raise BaoStockSourceError(
+                "COMPOSITE_UNIVERSE_OVERLAP",
+                f"{spec.universe_id} components overlap on {effective_date}.",
+            )
+        if len(union) != spec.expected_member_count:
+            raise BaoStockSourceError(
+                "UNEXPECTED_UNIVERSE_SIZE",
+                f"{spec.universe_id} expected {spec.expected_member_count} members, "
+                f"observed {len(union)} on {effective_date}.",
+            )
+        combined.append(_CompositionRevision(effective_date=effective_date, members=union))
+    if not combined:
+        raise BaoStockSourceError(
+            "EMPTY_COMPOSITE_UNIVERSE_HISTORY",
+            f"{spec.universe_id} components do not share a bounded history.",
+        )
+    return tuple(combined)
 
 
 def _build_universe_frame(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -19,7 +20,9 @@ from pydantic import BaseModel, ConfigDict, Field, PositiveInt, field_validator,
 from ashare_quant.data.manifest import FileManifest, build_file_manifest
 from ashare_quant.data.research_sample import (
     BoundResearchSample,
+    HistoricalResearchSampleManifest,
     ResearchSampleManifest,
+    ResearchSampleManifestLike,
     load_bound_research_sample,
 )
 from ashare_quant.research.factor_definitions import (
@@ -577,7 +580,7 @@ def _compute_factor_dataset(
     member_rows = int(factors["universe_member"].sum())
     eligible_rows = int(factors["eligible"].sum())
     metrics = MomentumDatasetMetrics(
-        selected_instruments=bound.manifest.request.sample_size,
+        selected_instruments=len(bound.selected_instruments),
         common_open_days=len(common_dates),
         analysis_open_days=factors["factor_date"].nunique(),
         factor_rows=len(factors),
@@ -607,8 +610,16 @@ def _build_price_panel(
     selected_ids = tuple(selected["listing_id"])
     exchanges = tuple(sorted(set(selected["exchange"])))
     calendar = market["trading_calendar"]
+    sample_request = bound.manifest.request
+    bounded_calendar = calendar.loc[
+        calendar["exchange"].isin(exchanges)
+        & calendar["calendar_date"].between(
+            sample_request.warmup_start,
+            sample_request.analysis_end,
+        )
+    ]
     pivot = (
-        calendar.loc[calendar["exchange"].isin(exchanges)]
+        bounded_calendar
         .pivot(
             index="calendar_date",
             columns="exchange",
@@ -627,10 +638,6 @@ def _build_price_panel(
             "Selected exchanges have no complete common trading calendar.",
         )
 
-    grid = pd.MultiIndex.from_product(
-        [selected_ids, common_dates],
-        names=["listing_id", "trading_date"],
-    ).to_frame(index=False)
     bars = (
         market["bars_daily"]
         .loc[
@@ -653,18 +660,34 @@ def _build_price_panel(
         ]
         .rename(columns={"market_available_at": "status_available_at"})
     )
-    panel = grid.merge(bars, how="left", on=["listing_id", "trading_date"], validate="one_to_one")
+    if isinstance(bound.manifest, HistoricalResearchSampleManifest):
+        panel = _historical_status_panel(
+            selected=selected,
+            status=status,
+            common_dates=common_dates,
+        )
+    else:
+        grid = pd.MultiIndex.from_product(
+            [selected_ids, common_dates],
+            names=["listing_id", "trading_date"],
+        ).to_frame(index=False)
+        panel = grid.merge(
+            status,
+            how="left",
+            on=["listing_id", "trading_date"],
+            validate="one_to_one",
+        )
+        if panel[["is_suspended", "is_st"]].isna().any().any():
+            raise MomentumDatasetError(
+                "MISSING_STATUS_IN_PRICE_PANEL",
+                "Every selected instrument and common open day requires a status row.",
+            )
     panel = panel.merge(
-        status,
+        bars,
         how="left",
         on=["listing_id", "trading_date"],
         validate="one_to_one",
     )
-    if panel[["is_suspended", "is_st"]].isna().any().any():
-        raise MomentumDatasetError(
-            "MISSING_STATUS_IN_PRICE_PANEL",
-            "Every selected instrument and common open day requires a status row.",
-        )
     panel["is_suspended"] = panel["is_suspended"].astype(bool)
     panel["is_st"] = panel["is_st"].astype(bool)
     unexpected_missing_bar = panel["close"].isna() & ~panel["is_suspended"]
@@ -715,6 +738,68 @@ def _build_price_panel(
     symbols = selected.set_index("listing_id")["symbol"].to_dict()
     panel["symbol"] = panel["listing_id"].map(symbols)
     return panel, common_dates
+
+
+def _historical_status_panel(
+    *,
+    selected: pd.DataFrame,
+    status: pd.DataFrame,
+    common_dates: tuple[date, ...],
+) -> pd.DataFrame:
+    """Use real status rows while requiring complete listed-life coverage."""
+
+    selected_ids = set(selected["listing_id"])
+    common_date_set = set(common_dates)
+    lifetimes = selected.loc[:, ["listing_id", "list_date", "delist_date"]]
+    panel = status.loc[
+        status["listing_id"].isin(selected_ids)
+        & status["trading_date"].isin(common_date_set)
+    ].merge(
+        lifetimes,
+        how="inner",
+        on="listing_id",
+        validate="many_to_one",
+    )
+    within_lifetime = (panel["trading_date"] >= panel["list_date"]) & (
+        panel["delist_date"].isna() | (panel["trading_date"] <= panel["delist_date"])
+    )
+    panel = panel.loc[within_lifetime].drop(columns=["list_date", "delist_date"])
+
+    missing_examples: list[dict[str, object]] = []
+    observed_counts = panel.groupby("listing_id", sort=False).size().to_dict()
+    expected_rows = 0
+    for instrument in lifetimes.itertuples(index=False):
+        start_index = bisect_left(common_dates, instrument.list_date)
+        end_index = (
+            len(common_dates)
+            if pd.isna(instrument.delist_date)
+            else bisect_right(common_dates, instrument.delist_date)
+        )
+        instrument_dates = common_dates[start_index:end_index]
+        expected_rows += len(instrument_dates)
+        if observed_counts.get(instrument.listing_id, 0) != len(instrument_dates):
+            instrument_observed_dates = set(
+                panel.loc[
+                    panel["listing_id"] == instrument.listing_id,
+                    "trading_date",
+                ]
+            )
+            missing_examples.extend(
+                {
+                    "listing_id": instrument.listing_id,
+                    "trading_date": trading_date,
+                }
+                for trading_date in instrument_dates
+                if trading_date not in instrument_observed_dates
+            )
+            missing_examples = missing_examples[:5]
+    if len(panel) != expected_rows:
+        raise MomentumDatasetError(
+            "MISSING_STATUS_IN_PRICE_PANEL",
+            "Historical instruments require one status row for every common open day "
+            f"inside their listed life; missing examples: {missing_examples}.",
+        )
+    return panel.reset_index(drop=True)
 
 
 def _membership_mask(
@@ -880,25 +965,37 @@ def _observation_frame(
 def _validate_request_against_sample(
     *,
     request: MomentumDatasetRequest,
-    sample: ResearchSampleManifest,
+    sample: ResearchSampleManifestLike,
 ) -> None:
     sample_request = sample.request
-    if request.analysis_start < sample_request.selection_date:
+    earliest_analysis = (
+        sample_request.membership_start
+        if isinstance(sample, HistoricalResearchSampleManifest)
+        else sample_request.selection_date
+    )
+    if request.analysis_start < earliest_analysis:
         raise MomentumDatasetError(
             "ANALYSIS_PRECEDES_SAMPLE_SELECTION",
-            "analysis_start cannot precede the historical sample selection date.",
+            "analysis_start cannot precede the sample's point-in-time coverage.",
         )
     if request.analysis_end > sample_request.analysis_end:
         raise MomentumDatasetError(
             "ANALYSIS_EXCEEDS_SAMPLE_COVERAGE",
             "analysis_end exceeds the bound market-data coverage.",
         )
-    if request.momentum_lookback_sessions + 1 > sample.metrics.history_open_days:
+    warmup_open_days = (
+        sample.metrics.warmup_open_days
+        if isinstance(sample, HistoricalResearchSampleManifest)
+        else sample.metrics.history_open_days
+    )
+    if request.momentum_lookback_sessions + 1 > warmup_open_days:
         raise MomentumDatasetError(
             "INSUFFICIENT_SAMPLE_WARMUP",
             "The bound sample does not contain enough history for this lookback.",
         )
-    if request.label_end_offset_sessions > sample.metrics.future_open_days:
+    if isinstance(sample, ResearchSampleManifest) and (
+        request.label_end_offset_sessions > sample.metrics.future_open_days
+    ):
         raise MomentumDatasetError(
             "INSUFFICIENT_SAMPLE_FUTURE",
             "The bound sample does not contain enough future sessions for this label.",
