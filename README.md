@@ -9,7 +9,61 @@
 
 ## 当前状态
 
-`M6A - 专业只读量化观察台已完成`
+`M6A - 专业只读量化观察台已完成；CSI800 2018-2024扩容基础设施已完成，正式数据发布进行中`
+
+当前仓库同时保留两条用途不同的链路：
+
+- 已完成的CSI300/20股链路用于快速回归、端到端演示和可移交作品集验收。
+- 新的point-in-time CSI800链路用于扩大研究覆盖面，并形成研究、验证、样本外严格分离的正式结果。
+
+旧链路中的短区间指标和回测结果不能解释为CSI800长期策略表现；在新的Universe、Market和
+Research Sample Manifest全部发布前，也不能对外宣称CSI800扩容已经产生正式研究结论。
+
+## CSI800历史扩容
+
+扩容使用BaoStock历史CSI300与CSI500成分记录，在每个成分修订边界构建当时的CSI800并集。
+系统强制两个子指数无重叠且每个有效日期恰好800只股票，不允许使用当前成分名单回填历史。
+历史样本V2绑定研究期间出现过的全部成员，并允许股票中途进入、退出、上市或退市；因子面板只在
+真实上市生命周期内生成状态行，最终是否可选仍由当日point-in-time成员关系决定。
+
+固定数据边界如下：
+
+| 用途 | 区间 | 使用方式 |
+| --- | --- | --- |
+| 行情预热 | 2017-11-01至2017-12-31 | 为20日窗口提供至少21个共同开市日 |
+| 研究集 | 2018-01-01至2022-12-31 | 因子研究、预处理和组合参数研究 |
+| 验证集 | 2023-01-01至2023-12-31 | 因子与组合验证，不回写研究选择 |
+| 样本外 | 2024-01-01至2024-12-31 | 完整执行回测、交易成本和风险评估 |
+
+本阶段只复用`momentum_20`、`reversal_5`和`volatility_20`，不继续增加技术因子。
+2023年暂按因子与组合层验证处理；当前显式涨跌停推导规则只覆盖2024年，因此完整执行回测放在
+2024样本外区间。
+
+所有参数集中在[`configs/csi800_2018_2024.json`](configs/csi800_2018_2024.json)。
+联网采集前安装BaoStock依赖，然后按阶段运行：
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,baostock]"
+
+# 先发布2018-2024 point-in-time CSI800 Universe
+.\.venv\Scripts\python.exe scripts/run_historical_expansion.py `
+  --config configs/csi800_2018_2024.json `
+  --stage universe
+
+# 再按历史成员并集分块采集行情并发布Research Sample V2
+.\.venv\Scripts\python.exe scripts/run_historical_expansion.py `
+  --config configs/csi800_2018_2024.json `
+  --stage sample
+```
+
+市场行情按25只股票一块持久化五张规范表。每个完成块都绑定请求身份、原始证据和文件哈希；网络或
+发布中断后只补未完成块，所有块通过校验后才合并发布一个不可变Market Manifest。原20股采集入口
+保持兼容；`scripts/ingest_baostock.py`仅在显式传入`--chunk-size`时启用分块运行器。
+
+截至当前版本，CSI800扩容代码、配置和恢复测试已经完成，但真实CSI800 Universe与Market Manifest
+尚未成功发布。一次实际Universe回溯已保存358条provider请求证据，随后因BaoStock单次请求长时间
+阻塞而停止；系统没有生成或暴露半成品Manifest。正式结果必须等待Universe、Market和历史样本三层
+父链全部校验通过。
 
 ## 可视化观察台
 
@@ -154,6 +208,7 @@ BaoStock、point-in-time样本、因子、组合、订单、风险、成交、�
 
 ## 关键文档
 
+- [CSI800 2018-2024固定配置](configs/csi800_2018_2024.json)
 - [项目范围](docs/project_scope.md)
 - [文档索引](docs/INDEX.md)
 - [作品集导览：总架构、数据血缘与关键产物](docs/portfolio_guide.md)
