@@ -98,6 +98,15 @@ from ashare_quant.data.universe import (
     UniverseQueryError,
     UniverseRepository,
 )
+from ashare_quant.data.universe_ingestion import (
+    BaoStockUniverseIngestionRequest,
+    BaoStockUniverseIngestionResult,
+    BaoStockUniverseIngestionRunner,
+    UniverseCheckpointManifest,
+    UniverseIngestionError,
+    UniverseIngestionRunSnapshot,
+    UniverseRevisionCheckpoint,
+)
 
 __all__ = [
     "CORE_MARKET_TABLES",
@@ -115,6 +124,9 @@ __all__ = [
     "BaoStockIngestionRunner",
     "BaoStockResult",
     "BaoStockSourceError",
+    "BaoStockUniverseIngestionRequest",
+    "BaoStockUniverseIngestionResult",
+    "BaoStockUniverseIngestionRunner",
     "BaoStockUniverseSlice",
     "BaoStockUniverseSource",
     "BaoStockUniverseSpec",
@@ -170,8 +182,12 @@ __all__ = [
     "TushareProClient",
     "TushareSourceError",
     "UniverseBatchValidator",
+    "UniverseCheckpointManifest",
+    "UniverseIngestionError",
+    "UniverseIngestionRunSnapshot",
     "UniverseQueryError",
     "UniverseRepository",
+    "UniverseRevisionCheckpoint",
     "ValidationIssue",
     "ValidationStatus",
     "build_file_manifest",

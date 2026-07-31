@@ -84,6 +84,16 @@ class BaoStockUniverseSlice:
 
 
 @dataclass(frozen=True, slots=True)
+class BaoStockUniverseRevision:
+    """One provider constituent snapshot returned for a bounded query date."""
+
+    universe: str
+    query_date: date
+    effective_date: date
+    members: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class _CompositionRevision:
     effective_date: date
     members: frozenset[str]
@@ -203,6 +213,60 @@ class BaoStockUniverseSource(BaoStockDataSource):
         finally:
             self._logout(ignore_error=failed)
 
+    def load_revision(
+        self,
+        *,
+        universe: str,
+        query_date: date,
+    ) -> BaoStockUniverseRevision:
+        """Fetch exactly one constituent revision for recoverable orchestration."""
+
+        spec = _resolve_spec(universe)
+        if spec.component_universes:
+            raise BaoStockSourceError(
+                "COMPOSITE_REVISION_NOT_DIRECTLY_FETCHABLE",
+                f"Fetch {spec.universe_id} component revisions independently.",
+            )
+        self._login()
+        failed = False
+        try:
+            revision = self._request_revision(spec=spec, query_date=query_date)
+            return BaoStockUniverseRevision(
+                universe=universe,
+                query_date=query_date,
+                effective_date=revision.effective_date,
+                members=tuple(sorted(revision.members)),
+            )
+        except BaseException:
+            failed = True
+            raise
+        finally:
+            self._logout(ignore_error=failed)
+
+    def load_master_instruments(
+        self,
+        *,
+        member_codes: frozenset[str],
+        data_version: str,
+        system_available_at: datetime,
+    ) -> pd.DataFrame:
+        """Fetch the stock master once after all revision checkpoints are complete."""
+
+        fetched_at = _as_utc(system_available_at)
+        self._login()
+        failed = False
+        try:
+            return self._load_master_instruments(
+                member_codes=member_codes,
+                data_version=data_version,
+                fetched_at=fetched_at,
+            )
+        except BaseException:
+            failed = True
+            raise
+        finally:
+            self._logout(ignore_error=failed)
+
     def _load_revisions(
         self,
         *,
@@ -221,52 +285,11 @@ class BaoStockUniverseSource(BaoStockDataSource):
                     endpoint=spec.endpoint,
                 )
             visited.add(cursor)
-            raw = self._request(
-                spec.endpoint,
-                required_columns={"updateDate", "code", "code_name"},
-                required_nonempty=True,
-                date=cursor.isoformat(),
-            )
-            if raw["code"].duplicated(keep=False).any():
-                raise BaoStockSourceError(
-                    "DUPLICATE_UNIVERSE_MEMBER",
-                    "Provider returned a duplicate constituent code.",
-                    endpoint=spec.endpoint,
-                )
-            update_dates = {
-                _parse_provider_date(value, spec.endpoint, "updateDate")
-                for value in raw["updateDate"]
-            }
-            if len(update_dates) != 1:
-                raise BaoStockSourceError(
-                    "AMBIGUOUS_UNIVERSE_REVISION",
-                    "One constituent snapshot must have exactly one updateDate.",
-                    endpoint=spec.endpoint,
-                )
-            revision_date = update_dates.pop()
-            if revision_date > cursor:
-                raise BaoStockSourceError(
-                    "FUTURE_UNIVERSE_REVISION",
-                    f"Provider revision {revision_date} is after query date {cursor}.",
-                    endpoint=spec.endpoint,
-                )
-            members = frozenset(_normalize_stock_code(value) for value in raw["code"])
-            if len(members) != spec.expected_member_count:
-                raise BaoStockSourceError(
-                    "UNEXPECTED_UNIVERSE_SIZE",
-                    f"{spec.universe_id} expected {spec.expected_member_count} members, "
-                    f"observed {len(members)}.",
-                    endpoint=spec.endpoint,
-                )
-            revisions.append(
-                _CompositionRevision(
-                    effective_date=revision_date,
-                    members=members,
-                )
-            )
-            if revision_date <= start_date:
+            revision = self._request_revision(spec=spec, query_date=cursor)
+            revisions.append(revision)
+            if revision.effective_date <= start_date:
                 break
-            next_cursor = revision_date - timedelta(days=1)
+            next_cursor = revision.effective_date - timedelta(days=1)
             if next_cursor >= cursor:
                 raise BaoStockSourceError(
                     "UNIVERSE_REVISION_NO_PROGRESS",
@@ -281,6 +304,20 @@ class BaoStockUniverseSource(BaoStockDataSource):
                     endpoint=spec.endpoint,
                 )
         return tuple(sorted(revisions, key=lambda revision: revision.effective_date))
+
+    def _request_revision(
+        self,
+        *,
+        spec: BaoStockUniverseSpec,
+        query_date: date,
+    ) -> _CompositionRevision:
+        raw = self._request(
+            spec.endpoint,
+            required_columns={"updateDate", "code", "code_name"},
+            required_nonempty=True,
+            date=query_date.isoformat(),
+        )
+        return _parse_revision_frame(raw=raw, spec=spec, query_date=query_date)
 
     def _load_master_instruments(
         self,
@@ -375,6 +412,46 @@ def universe_source_request_hash(
     }
     encoded = json.dumps(payload, ensure_ascii=True, separators=(",", ":"), sort_keys=True)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _parse_revision_frame(
+    *,
+    raw: pd.DataFrame,
+    spec: BaoStockUniverseSpec,
+    query_date: date,
+) -> _CompositionRevision:
+    if raw["code"].duplicated(keep=False).any():
+        raise BaoStockSourceError(
+            "DUPLICATE_UNIVERSE_MEMBER",
+            "Provider returned a duplicate constituent code.",
+            endpoint=spec.endpoint,
+        )
+    update_dates = {
+        _parse_provider_date(value, spec.endpoint, "updateDate")
+        for value in raw["updateDate"]
+    }
+    if len(update_dates) != 1:
+        raise BaoStockSourceError(
+            "AMBIGUOUS_UNIVERSE_REVISION",
+            "One constituent snapshot must have exactly one updateDate.",
+            endpoint=spec.endpoint,
+        )
+    revision_date = update_dates.pop()
+    if revision_date > query_date:
+        raise BaoStockSourceError(
+            "FUTURE_UNIVERSE_REVISION",
+            f"Provider revision {revision_date} is after query date {query_date}.",
+            endpoint=spec.endpoint,
+        )
+    members = frozenset(_normalize_stock_code(value) for value in raw["code"])
+    if len(members) != spec.expected_member_count:
+        raise BaoStockSourceError(
+            "UNEXPECTED_UNIVERSE_SIZE",
+            f"{spec.universe_id} expected {spec.expected_member_count} members, "
+            f"observed {len(members)}.",
+            endpoint=spec.endpoint,
+        )
+    return _CompositionRevision(effective_date=revision_date, members=members)
 
 
 def _coalesce_compositions(
