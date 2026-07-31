@@ -620,6 +620,7 @@ def _build_membership_frame(
     fetched_at: datetime,
 ) -> pd.DataFrame:
     listing_by_code = instruments.set_index("source_symbol")["listing_id"].to_dict()
+    lifetime_by_code = instruments.set_index("source_symbol")[["list_date", "delist_date"]]
     intervals_by_listing: dict[str, list[tuple[date, date]]] = {}
     for index, composition in enumerate(compositions):
         interval_start = max(start_date, composition.effective_date)
@@ -633,11 +634,18 @@ def _build_membership_frame(
             continue
         for code in composition.members:
             listing_id = str(listing_by_code[code])
+            lifetime = lifetime_by_code.loc[code]
+            bounded_start = max(interval_start, lifetime["list_date"])
+            bounded_end = interval_end
+            if pd.notna(lifetime["delist_date"]):
+                bounded_end = min(bounded_end, lifetime["delist_date"])
+            if bounded_end < bounded_start:
+                continue
             intervals = intervals_by_listing.setdefault(listing_id, [])
-            if intervals and intervals[-1][1] + timedelta(days=1) == interval_start:
-                intervals[-1] = (intervals[-1][0], interval_end)
+            if intervals and intervals[-1][1] + timedelta(days=1) == bounded_start:
+                intervals[-1] = (intervals[-1][0], bounded_end)
             else:
-                intervals.append((interval_start, interval_end))
+                intervals.append((bounded_start, bounded_end))
 
     rows = [
         {
