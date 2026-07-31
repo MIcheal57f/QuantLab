@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import multiprocessing
+import os
 import queue
 import re
 import time as time_module
@@ -30,6 +31,7 @@ from ashare_quant.data.baostock_universe import (
     _CompositionRevision,
     _parse_revision_frame,
     _resolve_spec,
+    _validate_explained_component_shortfalls,
     universe_source_request_hash,
 )
 from ashare_quant.data.evidence import (
@@ -52,7 +54,7 @@ from ashare_quant.data.publisher import (
     FrameDatasetInput,
 )
 from ashare_quant.data.schema import get_schema
-from ashare_quant.data.universe import UniverseBatchValidator
+from ashare_quant.data.universe import UniverseBatchValidator, minimum_index_member_count
 
 _SAFE_ID = r"^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$"
 _RETRYABLE_CODES = {
@@ -315,6 +317,11 @@ class BaoStockUniverseIngestionRunner:
                 )
             )
         except BaseException as exc:
+            checkpoint = _latest_checkpoint_or_fallback(
+                checkpoint_path=checkpoint_path,
+                fallback=checkpoint,
+                request=request,
+            )
             self._set_state(
                 run_root=run_root,
                 request=request,
@@ -656,12 +663,15 @@ class BaoStockUniverseIngestionRunner:
             "files": [entry.model_dump(mode="json") for _, entry in sorted(files.items())],
             "revision_count": len(checkpoint.revisions),
         }
-        encoded = json.dumps(
-            payload,
-            ensure_ascii=True,
-            separators=(",", ":"),
-            sort_keys=True,
-        ) + "\n"
+        encoded = (
+            json.dumps(
+                payload,
+                ensure_ascii=True,
+                separators=(",", ":"),
+                sort_keys=True,
+            )
+            + "\n"
+        )
         path = run_root / "evidence_index.json"
         if path.exists() and path.read_text(encoding="utf-8") != encoded:
             raise UniverseIngestionError(
@@ -686,13 +696,35 @@ class BaoStockUniverseIngestionRunner:
         run_root.mkdir(parents=True, exist_ok=True)
         path = run_root / "request.json"
         encoded = request.canonical_json() + "\n"
-        if path.exists() and path.read_text(encoding="utf-8") != encoded:
-            raise UniverseIngestionError(
-                "RUN_REQUEST_CONFLICT",
-                "run_id already belongs to another immutable request.",
-            )
         if not path.exists():
             path.write_text(encoded, encoding="utf-8", newline="\n")
+            return
+        original = BaoStockUniverseIngestionRequest.model_validate_json(
+            path.read_text(encoding="utf-8")
+        )
+        original_identity = original.model_dump(exclude={"code_commit"})
+        requested_identity = request.model_dump(exclude={"code_commit"})
+        if original_identity != requested_identity:
+            raise UniverseIngestionError(
+                "RUN_REQUEST_CONFLICT",
+                "run_id already belongs to another immutable data request.",
+            )
+        if original.code_commit == request.code_commit:
+            return
+        history_path = run_root / "resume_requests.jsonl"
+        canonical = request.canonical_json()
+        existing = (
+            set(history_path.read_text(encoding="utf-8").splitlines())
+            if history_path.exists()
+            else set()
+        )
+        if canonical in existing:
+            return
+        with history_path.open("a", encoding="utf-8", newline="\n") as handle:
+            handle.write(canonical)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
 
     def _reuse_published(
         self,
@@ -815,14 +847,13 @@ def _append_revision(
     updated_at: datetime,
 ) -> UniverseCheckpointManifest:
     spec = _resolve_spec(revision.component)
-    if len(revision.members) != spec.expected_member_count:
+    minimum_count = minimum_index_member_count(spec.expected_member_count)
+    if not minimum_count <= len(revision.members) <= spec.expected_member_count:
         raise UniverseIngestionError(
             "UNEXPECTED_UNIVERSE_SIZE",
-            f"{revision.component} expected {spec.expected_member_count} members.",
+            f"{revision.component} expected {minimum_count}..{spec.expected_member_count} members.",
         )
-    existing = {
-        (item.component, item.effective_date): item for item in checkpoint.revisions
-    }
+    existing = {(item.component, item.effective_date): item for item in checkpoint.revisions}
     key = (revision.component, revision.effective_date)
     if key in existing:
         if existing[key].members != revision.members:
@@ -872,6 +903,12 @@ def _build_frames(
         )
         for component in components
     )
+    for component, revisions in zip(components, component_revisions, strict=True):
+        _validate_explained_component_shortfalls(
+            spec=_resolve_spec(component),
+            revisions=revisions,
+            instruments=instruments,
+        )
     revisions = (
         _combine_component_revisions(
             spec=spec,
@@ -982,9 +1019,7 @@ def _parse_legacy_records(
                 f"Conflicting legacy evidence for {component}@{parsed.effective_date}.",
             )
         revisions[key] = checkpoint
-    return tuple(
-        sorted(revisions.values(), key=lambda item: (item.component, item.effective_date))
-    )
+    return tuple(sorted(revisions.values(), key=lambda item: (item.component, item.effective_date)))
 
 
 def _write_checkpoint(path: Path, checkpoint: UniverseCheckpointManifest) -> None:
@@ -996,6 +1031,27 @@ def _write_checkpoint(path: Path, checkpoint: UniverseCheckpointManifest) -> Non
         newline="\n",
     )
     temporary.replace(path)
+
+
+def _latest_checkpoint_or_fallback(
+    *,
+    checkpoint_path: Path,
+    fallback: UniverseCheckpointManifest,
+    request: BaoStockUniverseIngestionRequest,
+) -> UniverseCheckpointManifest:
+    try:
+        observed = UniverseCheckpointManifest.model_validate_json(
+            checkpoint_path.read_text(encoding="utf-8")
+        )
+    except (FileNotFoundError, ValueError):
+        return fallback
+    if (
+        observed.run_id != request.run_id
+        or observed.data_version != request.data_version
+        or observed.request_hash != request.source_request_hash()
+    ):
+        return fallback
+    return observed
 
 
 def _write_master_checkpoint(
@@ -1028,9 +1084,7 @@ def _write_master_checkpoint(
         )
         staged.replace(destination)
     return staged_manifest.model_copy(
-        update={
-            "relative_path": destination.resolve().relative_to(data_root.resolve()).as_posix()
-        }
+        update={"relative_path": destination.resolve().relative_to(data_root.resolve()).as_posix()}
     )
 
 
@@ -1155,12 +1209,7 @@ def _fetch_real_master_subprocess(
 ) -> tuple[pd.DataFrame, FileManifest]:
     context = multiprocessing.get_context("spawn")
     result_queue = context.Queue()
-    output_path = (
-        data_root
-        / "universe_worker_outputs"
-        / evidence_run_id
-        / "instruments.parquet"
-    )
+    output_path = data_root / "universe_worker_outputs" / evidence_run_id / "instruments.parquet"
     process = context.Process(
         target=_master_worker,
         args=(
@@ -1216,9 +1265,7 @@ def _revision_worker(
     )
     evidence: RawEvidencePublication | None = None
     try:
-        revision = BaoStockUniverseSource.from_installed(
-            evidence_sink=recorder
-        ).load_revision(
+        revision = BaoStockUniverseSource.from_installed(evidence_sink=recorder).load_revision(
             universe=component,
             query_date=date.fromisoformat(query_date),
         )

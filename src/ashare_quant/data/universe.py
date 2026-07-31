@@ -14,6 +14,20 @@ from ashare_quant.data.schema import get_schema
 UNIVERSE_TABLES = frozenset({"instruments", "universes", "universe_memberships"})
 
 
+def minimum_index_member_count(expected_member_count: int) -> int:
+    """Allow at most a one-percent temporary vacancy in a named index."""
+
+    if expected_member_count <= 0:
+        raise ValueError("expected_member_count must be positive.")
+    return expected_member_count - expected_member_count // 100
+
+
+def _minimum_member_count(universe_type: str, expected_member_count: int) -> int:
+    if universe_type == "INDEX_CONSTITUENTS":
+        return minimum_index_member_count(expected_member_count)
+    return expected_member_count
+
+
 class UniverseBatchValidator:
     """Validate historical membership intervals against universe and listing identities."""
 
@@ -192,6 +206,11 @@ class UniverseBatchValidator:
         invalid_segments: list[str] = []
         for universe in universes.itertuples(index=False):
             selected = memberships.loc[memberships["universe_id"] == universe.universe_id]
+            expected_count = int(universe.expected_member_count)
+            minimum_count = _minimum_member_count(
+                str(universe.universe_type),
+                expected_count,
+            )
             events: dict[date, int] = defaultdict(int)
             events[universe.coverage_start] += 0
             for membership in selected.itertuples(index=False):
@@ -202,17 +221,20 @@ class UniverseBatchValidator:
             active_count = 0
             for boundary in sorted(events):
                 active_count += events[boundary]
-                if active_count != universe.expected_member_count:
+                if not minimum_count <= active_count <= expected_count:
                     invalid_segments.append(
                         f"{universe.universe_id}@{boundary.isoformat()}:"
-                        f"{active_count}!={universe.expected_member_count}"
+                        f"{active_count} not in {minimum_count}..{expected_count}"
                     )
         if not invalid_segments:
             return []
         return [
             ValidationIssue(
                 code="UNEXPECTED_UNIVERSE_MEMBER_COUNT",
-                message="Active membership count must match expected_member_count.",
+                message=(
+                    "Active membership count must equal the configured size for static "
+                    "universes or remain within the one-percent vacancy bound for indexes."
+                ),
                 row_labels=tuple(invalid_segments[:20]),
             )
         ]
@@ -284,10 +306,22 @@ class UniverseRepository:
         ]
         visible = active.loc[active["market_available_at"] <= as_of]
         expected_count = int(definition["expected_member_count"])
-        if len(visible) != expected_count:
+        minimum_count = _minimum_member_count(
+            str(definition["universe_type"]),
+            expected_count,
+        )
+        active_count = len(active)
+        if not minimum_count <= active_count <= expected_count:
+            raise UniverseQueryError(
+                "UNIVERSE_MEMBER_COUNT_INVALID",
+                f"Expected {minimum_count}..{expected_count} active members, "
+                f"observed {active_count}.",
+            )
+        if len(visible) != active_count:
             raise UniverseQueryError(
                 "UNIVERSE_NOT_AVAILABLE_AS_OF",
-                f"Expected {expected_count} visible members, observed {len(visible)}.",
+                f"Expected all {active_count} active members to be visible, "
+                f"observed {len(visible)}.",
             )
 
         listing_ids = set(visible["listing_id"])
@@ -295,10 +329,10 @@ class UniverseRepository:
             (self._instruments["data_version"] == data_version)
             & self._instruments["listing_id"].isin(listing_ids)
         ]
-        if len(result) != expected_count:
+        if len(result) != active_count:
             raise UniverseQueryError(
                 "UNIVERSE_INSTRUMENT_MISMATCH",
-                f"Expected {expected_count} instrument rows, observed {len(result)}.",
+                f"Expected {active_count} instrument rows, observed {len(result)}.",
             )
         return result.sort_values("listing_id", kind="stable").reset_index(drop=True)
 

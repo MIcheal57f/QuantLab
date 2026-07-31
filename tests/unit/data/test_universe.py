@@ -166,6 +166,65 @@ def test_missing_member_period_is_detected() -> None:
     assert "UNEXPECTED_UNIVERSE_MEMBER_COUNT" in issue_codes(captured.value)
 
 
+def test_large_index_can_represent_one_percent_temporary_vacancy() -> None:
+    symbols = tuple(f"{610000 + index:06d}.SH" for index in range(101))
+    instruments = pd.DataFrame(
+        [
+            _instrument(
+                f"SSE:{symbol[:6]}:20000101",
+                symbol,
+                date(2000, 1, 1),
+            )
+            for symbol in symbols
+        ],
+        columns=get_schema("instruments").column_names,
+    )
+    universes = universe_tables()["universes"].copy()
+    universes.loc[:, "expected_member_count"] = 100
+    memberships = pd.DataFrame(
+        [
+            *(
+                _membership(
+                    f"SSE:{symbol[:6]}:20000101",
+                    date(2024, 1, 1),
+                    date(2024, 1, 31),
+                )
+                for symbol in symbols[:99]
+            ),
+            _membership(
+                f"SSE:{symbols[99][:6]}:20000101",
+                date(2024, 1, 1),
+                date(2024, 1, 15),
+            ),
+            _membership(
+                f"SSE:{symbols[100][:6]}:20000101",
+                date(2024, 1, 17),
+                date(2024, 1, 31),
+            ),
+        ],
+        columns=get_schema("universe_memberships").column_names,
+    )
+    tables = {
+        "instruments": instruments,
+        "universes": universes,
+        "universe_memberships": memberships,
+    }
+
+    UniverseBatchValidator().validate(tables)
+    members = UniverseRepository(
+        instruments=instruments,
+        universes=universes,
+        memberships=memberships,
+    ).members(
+        universe_id="TEST2",
+        on_date=date(2024, 1, 16),
+        data_version=VERSION,
+        as_of=datetime(2024, 1, 16, 8, tzinfo=UTC),
+    )
+
+    assert len(members) == 99
+
+
 def test_repository_returns_members_that_were_active_on_each_date() -> None:
     tables = universe_tables()
     repository = UniverseRepository(

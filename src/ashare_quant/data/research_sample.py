@@ -14,7 +14,15 @@ from tempfile import TemporaryDirectory
 from typing import Literal, Self
 
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    NonNegativeInt,
+    PositiveInt,
+    field_validator,
+    model_validator,
+)
 
 from ashare_quant.data.manifest import (
     DataVersionManifest,
@@ -226,6 +234,9 @@ class HistoricalResearchSampleMetrics(BaseModel):
     market_instruments: PositiveInt
     membership_intervals: PositiveInt
     expected_members_per_date: PositiveInt
+    minimum_members_per_date: PositiveInt | None = None
+    maximum_members_per_date: PositiveInt | None = None
+    underfilled_open_days: NonNegativeInt = 0
     open_trading_days: PositiveInt
     warmup_open_days: PositiveInt
     analysis_open_days: PositiveInt
@@ -241,9 +252,7 @@ class HistoricalResearchSampleManifest(BaseModel):
 
     sample_schema_version: Literal["2"] = "2"
     created_at: datetime
-    selection_method: Literal["point_in_time_membership_union_v1"] = (
-        _HISTORICAL_SELECTION_METHOD
-    )
+    selection_method: Literal["point_in_time_membership_union_v1"] = _HISTORICAL_SELECTION_METHOD
     request: HistoricalResearchSampleRequest
     request_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     universe_version: ParentDataVersionReference
@@ -819,11 +828,15 @@ def _select_historical_members(
             f"Expected at least {request.minimum_member_count} daily members, "
             f"observed {expected_count}.",
         )
-    memberships = frames["universe_memberships"].loc[
-        (frames["universe_memberships"]["universe_id"] == request.universe_id)
-        & (frames["universe_memberships"]["effective_to"] >= request.membership_start)
-        & (frames["universe_memberships"]["effective_from"] <= request.analysis_end)
-    ].copy()
+    memberships = (
+        frames["universe_memberships"]
+        .loc[
+            (frames["universe_memberships"]["universe_id"] == request.universe_id)
+            & (frames["universe_memberships"]["effective_to"] >= request.membership_start)
+            & (frames["universe_memberships"]["effective_from"] <= request.analysis_end)
+        ]
+        .copy()
+    )
     if memberships.empty:
         raise ResearchSampleError(
             "EMPTY_HISTORICAL_MEMBERSHIP",
@@ -956,24 +969,26 @@ def _validate_historical_market_coverage(
     boundaries = iter(sorted(events.items()))
     boundary = next(boundaries, None)
     invalid_counts: list[tuple[date, int]] = []
+    daily_member_counts: list[int] = []
     for trading_date in analysis_dates:
         while boundary is not None and boundary[0] <= trading_date:
             active += boundary[1]
             boundary = next(boundaries, None)
-        if active != expected_members:
+        daily_member_counts.append(active)
+        if not request.minimum_member_count <= active <= expected_members:
             invalid_counts.append((trading_date, active))
     if invalid_counts:
         raise ResearchSampleError(
             "HISTORICAL_MEMBER_COUNT_MISMATCH",
-            f"Expected {expected_members} members on every analysis date; "
+            f"Expected {request.minimum_member_count}..{expected_members} members on each "
+            "analysis date; "
             f"observed {invalid_counts[:5]}.",
         )
 
     instrument_index = instruments.set_index("listing_id")
     open_dates = sorted(open_dates)
     bounded_status = status.loc[
-        status["listing_id"].isin(selected_ids)
-        & status["trading_date"].isin(open_dates)
+        status["listing_id"].isin(selected_ids) & status["trading_date"].isin(open_dates)
     ]
     observed_counts = bounded_status.groupby("listing_id", sort=False).size().to_dict()
     expected_status_rows = 0
@@ -1011,6 +1026,9 @@ def _validate_historical_market_coverage(
         market_instruments=len(market_ids),
         membership_intervals=len(memberships),
         expected_members_per_date=expected_members,
+        minimum_members_per_date=min(daily_member_counts),
+        maximum_members_per_date=max(daily_member_counts),
+        underfilled_open_days=sum(count < expected_members for count in daily_member_counts),
         open_trading_days=len(open_dates),
         warmup_open_days=len(warmup_dates),
         analysis_open_days=len(analysis_dates),

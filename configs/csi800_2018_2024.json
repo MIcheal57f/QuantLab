@@ -21,7 +21,7 @@
     "analysis_end": "2024-12-31",
     "minimum_open_days": 1700,
     "minimum_warmup_open_days": 21,
-    "minimum_member_count": 800
+    "minimum_member_count": 792
   },
   "periods": {
     "research": {

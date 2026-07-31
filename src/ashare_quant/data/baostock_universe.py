@@ -19,7 +19,7 @@ from ashare_quant.data.baostock_source import (
 )
 from ashare_quant.data.evidence import ProviderEvidenceSink
 from ashare_quant.data.schema import get_schema
-from ashare_quant.data.universe import UniverseBatchValidator
+from ashare_quant.data.universe import UniverseBatchValidator, minimum_index_member_count
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 
@@ -144,35 +144,42 @@ class BaoStockUniverseSource(BaoStockDataSource):
         self._login()
         failed = False
         try:
-            if spec.component_universes:
-                component_revisions = tuple(
-                    self._load_revisions(
-                        spec=_resolve_spec(component),
-                        start_date=start_date,
-                        end_date=end_date,
-                    )
-                    for component in spec.component_universes
-                )
-                revisions = _combine_component_revisions(
-                    spec=spec,
-                    component_revisions=component_revisions,
-                )
-                provider_snapshot_count = sum(len(items) for items in component_revisions)
-            else:
-                revisions = self._load_revisions(
-                    spec=spec,
+            component_keys = spec.component_universes or (universe,)
+            component_revisions = tuple(
+                self._load_revisions(
+                    spec=_resolve_spec(component),
                     start_date=start_date,
                     end_date=end_date,
                 )
-                provider_snapshot_count = len(revisions)
-            compositions = _coalesce_compositions(revisions)
+                for component in component_keys
+            )
+            provider_snapshot_count = sum(len(items) for items in component_revisions)
             instruments = self._load_master_instruments(
                 member_codes=frozenset().union(
-                    *(composition.members for composition in compositions)
+                    *(
+                        revision.members
+                        for revisions in component_revisions
+                        for revision in revisions
+                    )
                 ),
                 data_version=data_version,
                 fetched_at=fetched_at,
             )
+            for component, revisions in zip(component_keys, component_revisions, strict=True):
+                _validate_explained_component_shortfalls(
+                    spec=_resolve_spec(component),
+                    revisions=revisions,
+                    instruments=instruments,
+                )
+            revisions = (
+                _combine_component_revisions(
+                    spec=spec,
+                    component_revisions=component_revisions,
+                )
+                if spec.component_universes
+                else component_revisions[0]
+            )
+            compositions = _coalesce_compositions(revisions)
             universes = _build_universe_frame(
                 spec=spec,
                 start_date=start_date,
@@ -427,8 +434,7 @@ def _parse_revision_frame(
             endpoint=spec.endpoint,
         )
     update_dates = {
-        _parse_provider_date(value, spec.endpoint, "updateDate")
-        for value in raw["updateDate"]
+        _parse_provider_date(value, spec.endpoint, "updateDate") for value in raw["updateDate"]
     }
     if len(update_dates) != 1:
         raise BaoStockSourceError(
@@ -444,11 +450,12 @@ def _parse_revision_frame(
             endpoint=spec.endpoint,
         )
     members = frozenset(_normalize_stock_code(value) for value in raw["code"])
-    if len(members) != spec.expected_member_count:
+    minimum_count = minimum_index_member_count(spec.expected_member_count)
+    if not minimum_count <= len(members) <= spec.expected_member_count:
         raise BaoStockSourceError(
             "UNEXPECTED_UNIVERSE_SIZE",
-            f"{spec.universe_id} expected {spec.expected_member_count} members, "
-            f"observed {len(members)}.",
+            f"{spec.universe_id} expected {minimum_count}.."
+            f"{spec.expected_member_count} members, observed {len(members)}.",
             endpoint=spec.endpoint,
         )
     return _CompositionRevision(effective_date=revision_date, members=members)
@@ -496,11 +503,13 @@ def _combine_component_revisions(
                 "COMPOSITE_UNIVERSE_OVERLAP",
                 f"{spec.universe_id} components overlap on {effective_date}.",
             )
-        if len(union) != spec.expected_member_count:
+        minimum_count = minimum_index_member_count(spec.expected_member_count)
+        if not minimum_count <= len(union) <= spec.expected_member_count:
             raise BaoStockSourceError(
                 "UNEXPECTED_UNIVERSE_SIZE",
-                f"{spec.universe_id} expected {spec.expected_member_count} members, "
-                f"observed {len(union)} on {effective_date}.",
+                f"{spec.universe_id} expected {minimum_count}.."
+                f"{spec.expected_member_count} members, observed {len(union)} "
+                f"on {effective_date}.",
             )
         combined.append(_CompositionRevision(effective_date=effective_date, members=union))
     if not combined:
@@ -509,6 +518,51 @@ def _combine_component_revisions(
             f"{spec.universe_id} components do not share a bounded history.",
         )
     return tuple(combined)
+
+
+def _validate_explained_component_shortfalls(
+    *,
+    spec: BaoStockUniverseSpec,
+    revisions: tuple[_CompositionRevision, ...],
+    instruments: pd.DataFrame,
+) -> None:
+    """Reject small provider gaps unless listing lifecycles explain the vacant slots."""
+
+    compositions = _coalesce_compositions(revisions)
+    instrument_by_code = instruments.set_index("source_symbol")
+    for index, composition in enumerate(compositions):
+        if len(composition.members) == spec.expected_member_count:
+            continue
+        shortfall = spec.expected_member_count - len(composition.members)
+        previous = compositions[index - 1] if index > 0 else None
+        following = compositions[index + 1] if index + 1 < len(compositions) else None
+        if previous is None or following is None:
+            raise BaoStockSourceError(
+                "UNEXPLAINED_UNIVERSE_SHORTFALL",
+                f"{spec.universe_id}@{composition.effective_date} has {shortfall} "
+                "vacant slots without full compositions on both sides.",
+                endpoint=spec.endpoint,
+            )
+        removed = previous.members - composition.members
+        added = following.members - composition.members
+        removed_dates = instrument_by_code.loc[list(removed), "delist_date"]
+        added_dates = instrument_by_code.loc[list(added), "list_date"]
+        explained = (
+            len(previous.members) == spec.expected_member_count
+            and len(following.members) == spec.expected_member_count
+            and len(removed) == shortfall
+            and len(added) == shortfall
+            and removed_dates.notna().all()
+            and (removed_dates <= composition.effective_date).all()
+            and (added_dates > composition.effective_date).all()
+        )
+        if not explained:
+            raise BaoStockSourceError(
+                "UNEXPLAINED_UNIVERSE_SHORTFALL",
+                f"{spec.universe_id}@{composition.effective_date} has {shortfall} "
+                "vacant slots that are not bounded by delisted and newly listed members.",
+                endpoint=spec.endpoint,
+            )
 
 
 def _build_universe_frame(

@@ -37,9 +37,7 @@ from tests.integration.data.test_research_sample import (
 
 HISTORICAL_UNIVERSE_VERSION = "v202401-historical-universe"
 HISTORICAL_MARKET_VERSION = "v202401-historical-market"
-HISTORICAL_OPEN_DATES = tuple(
-    date(2024, 1, day) for day in (2, 3, 4, 5, 8, 9, 10, 11, 12)
-)
+HISTORICAL_OPEN_DATES = tuple(date(2024, 1, day) for day in (2, 3, 4, 5, 8, 9, 10, 11, 12))
 
 
 def historical_request(**overrides: object) -> HistoricalResearchSampleRequest:
@@ -96,6 +94,9 @@ def test_historical_sample_and_sparse_factor_panel_follow_listing_lifetimes(
     assert len(selected) == 3
     assert membership_starts["000002.SZ"] == date(2024, 1, 8)
     assert bound.manifest.metrics.expected_members_per_date == 2
+    assert bound.manifest.metrics.minimum_members_per_date == 2
+    assert bound.manifest.metrics.maximum_members_per_date == 2
+    assert bound.manifest.metrics.underfilled_open_days == 0
     assert bound.manifest.metrics.selected_instruments == 3
 
     factor_builder = FactorDatasetBuilder(
@@ -269,9 +270,11 @@ def historical_universe_frames() -> dict[str, pd.DataFrame]:
 
 
 def historical_market_frames(selected: pd.DataFrame) -> dict[str, pd.DataFrame]:
-    instruments = historical_universe_frames()["instruments"].loc[
-        lambda frame: frame["listing_id"].isin(selected["listing_id"])
-    ].copy()
+    instruments = (
+        historical_universe_frames()["instruments"]
+        .loc[lambda frame: frame["listing_id"].isin(selected["listing_id"])]
+        .copy()
+    )
     instruments.loc[:, "data_version"] = HISTORICAL_MARKET_VERSION
     exchanges = sorted(set(instruments["exchange"]))
     calendar = pd.DataFrame(

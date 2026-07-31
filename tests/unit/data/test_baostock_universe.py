@@ -176,10 +176,59 @@ def test_repository_proves_removed_members_do_not_leak_into_later_dates() -> Non
     assert len(before) == len(after) == 300
 
 
-def test_incomplete_constituent_snapshot_is_rejected() -> None:
+def test_unexplained_constituent_shortfall_is_rejected() -> None:
     client = FakeUniverseClient()
     update_date, codes = client.snapshots["2024-06-21"]
     client.snapshots["2024-06-21"] = (update_date, codes[:-1])
+
+    with pytest.raises(BaoStockSourceError) as captured:
+        load_history(client)
+
+    assert captured.value.code == "UNEXPLAINED_UNIVERSE_SHORTFALL"
+    assert client.logout_count == 1
+
+
+def test_temporary_vacancy_is_accepted_when_listing_lifecycles_explain_it() -> None:
+    client = FakeUniverseClient()
+    outgoing = BASE_CODES[-1]
+    incoming = ADDED_CODES[0]
+    short = BASE_CODES[:-1]
+    client.snapshots = {
+        "2024-06-21": ("2024-06-17", (*short, incoming)),
+        "2024-06-16": ("2024-06-10", short),
+        "2024-06-09": ("2024-06-03", BASE_CODES),
+        "2024-06-02": ("2024-05-27", BASE_CODES),
+        "2024-05-26": ("2024-05-20", BASE_CODES),
+    }
+    for row in client.master_rows:
+        if row[0] == outgoing:
+            row[3] = "2024-06-09"
+        elif row[0] == incoming:
+            row[2] = "2024-06-11"
+
+    result = load_history(client)
+    repository = UniverseRepository(
+        instruments=result.instruments,
+        universes=result.universes,
+        memberships=result.universe_memberships,
+    )
+    members = repository.members(
+        universe_id="CSI300",
+        on_date=date(2024, 6, 14),
+        data_version=VERSION,
+        as_of=datetime(2024, 6, 14, 8, tzinfo=UTC),
+    )
+
+    assert len(members) == 299
+    assert outgoing.replace("sh.", "") + ".SH" not in set(members["symbol"])
+    assert incoming.replace("sh.", "") + ".SH" not in set(members["symbol"])
+    assert result.distinct_composition_count == 3
+
+
+def test_shortfall_above_one_percent_is_rejected_before_master_fetch() -> None:
+    client = FakeUniverseClient()
+    update_date, codes = client.snapshots["2024-06-21"]
+    client.snapshots["2024-06-21"] = (update_date, codes[:-4])
 
     with pytest.raises(BaoStockSourceError) as captured:
         load_history(client)

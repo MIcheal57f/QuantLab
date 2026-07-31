@@ -80,8 +80,10 @@ class StubUniverseSource:
             raise UniverseIngestionError("PROVIDER_ERROR", "simulated outage")
 
         effective_date = date(2024, 6, 17) if query_date == END else START
-        members = NEW_300 if universe == "csi300" and effective_date > START else (
-            BASE_300 if universe == "csi300" else CSI500
+        members = (
+            NEW_300
+            if universe == "csi300" and effective_date > START
+            else (BASE_300 if universe == "csi300" else CSI500)
         )
         self.sink.record(
             ProviderRequestEvidence(
@@ -92,10 +94,7 @@ class StubUniverseSource:
                 finished_at=NOW,
                 status=EvidenceStatus.SUCCESS,
                 fields=("updateDate", "code", "code_name"),
-                rows=tuple(
-                    (effective_date.isoformat(), code, code)
-                    for code in members
-                ),
+                rows=tuple((effective_date.isoformat(), code, code) for code in members),
             )
         )
         return BaoStockUniverseRevision(
@@ -181,18 +180,24 @@ def test_revision_failure_resumes_from_atomic_checkpoint(tmp_path: Path) -> None
     )
     assert len(checkpoint.revisions) == 2
     assert [item.component for item in checkpoint.revisions] == ["csi300", "csi300"]
+    state = json.loads((checkpoint_path.parent / "state.json").read_text(encoding="utf-8"))
+    assert state["component_revision_counts"] == {"csi300": 2, "csi500": 0}
 
-    result = runner.run(request())
+    resumed_request = request(code_commit="d" * 40)
+    result = runner.run(resumed_request)
 
     assert result.provider_snapshot_count == 4
     assert result.distinct_composition_count == 2
     assert result.manifest.row_counts["instruments"] == 812
     assert result.manifest.row_counts["universe_memberships"] == 812
+    assert result.manifest.code_commit == "d" * 40
+    resume_history = data_root / "universe_ingestion_runs" / RUN_ID / "resume_requests.jsonl"
+    assert "d" * 40 in resume_history.read_text(encoding="utf-8")
     assert factory.revision_calls.count(("csi300", END)) == 1
     assert factory.revision_calls.count(("csi300", date(2024, 6, 16))) == 1
     assert factory.master_calls == 1
 
-    reused = runner.run(request())
+    reused = runner.run(resumed_request)
     assert reused.idempotent_reuse
     assert factory.master_calls == 1
 
@@ -219,8 +224,7 @@ def test_legacy_raw_requests_are_imported_and_hash_bound(tmp_path: Path) -> None
     ]
     path.write_text(
         "".join(
-            json.dumps(item, separators=(",", ":"), sort_keys=True) + "\n"
-            for item in payloads
+            json.dumps(item, separators=(",", ":"), sort_keys=True) + "\n" for item in payloads
         ),
         encoding="utf-8",
         newline="\n",
