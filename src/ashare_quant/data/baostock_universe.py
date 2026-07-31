@@ -534,8 +534,22 @@ def _validate_explained_component_shortfalls(
         if len(composition.members) == spec.expected_member_count:
             continue
         shortfall = spec.expected_member_count - len(composition.members)
-        previous = compositions[index - 1] if index > 0 else None
-        following = compositions[index + 1] if index + 1 < len(compositions) else None
+        previous = next(
+            (
+                candidate
+                for candidate in reversed(compositions[:index])
+                if len(candidate.members) == spec.expected_member_count
+            ),
+            None,
+        )
+        following = next(
+            (
+                candidate
+                for candidate in compositions[index + 1 :]
+                if len(candidate.members) == spec.expected_member_count
+            ),
+            None,
+        )
         if previous is None or following is None:
             raise BaoStockSourceError(
                 "UNEXPLAINED_UNIVERSE_SHORTFALL",
@@ -544,16 +558,16 @@ def _validate_explained_component_shortfalls(
                 endpoint=spec.endpoint,
             )
         removed = previous.members - composition.members
+        entered = composition.members - previous.members
         added = following.members - composition.members
         removed_dates = instrument_by_code.loc[list(removed), "delist_date"]
+        entered_dates = instrument_by_code.loc[list(entered), "list_date"]
         added_dates = instrument_by_code.loc[list(added), "list_date"]
+        delisted_removed = removed_dates.notna() & (removed_dates <= composition.effective_date)
+        listed_replacements = entered_dates <= composition.effective_date
         explained = (
-            len(previous.members) == spec.expected_member_count
-            and len(following.members) == spec.expected_member_count
-            and len(removed) == shortfall
-            and len(added) == shortfall
-            and removed_dates.notna().all()
-            and (removed_dates <= composition.effective_date).all()
+            len(removed) - int(delisted_removed.sum()) <= int(listed_replacements.sum())
+            and len(added) >= shortfall
             and (added_dates > composition.effective_date).all()
         )
         if not explained:
